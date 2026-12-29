@@ -42,7 +42,6 @@ import {
   AlertTriangle,
   Gavel,
   FastForward,
-  Minus,
   Download,
   Eye,
 } from "lucide-react";
@@ -67,6 +66,82 @@ import {
   playTone,
   pickSmartPrompt,
 } from "./gameData";
+
+function safeStorageGet(kind, key) {
+  try {
+    const s = kind === "session" ? window.sessionStorage : window.localStorage;
+    return s.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(kind, key, val) {
+  try {
+    const s = kind === "session" ? window.sessionStorage : window.localStorage;
+    s.setItem(key, val);
+  } catch {
+    // Android WebView / tryb prywatny może blokować storage
+  }
+}
+
+function safeStorageRemove(kind, key) {
+  try {
+    const s = kind === "session" ? window.sessionStorage : window.localStorage;
+    s.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+function getRoomCodeFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get("room");
+    if (fromQuery) {
+      return fromQuery.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    }
+    const hashMatch = window.location.hash.match(/room=([A-Za-z0-9]+)/i);
+    if (hashMatch) return hashMatch[1].toUpperCase();
+  } catch {
+    // ignore
+  }
+  return "";
+}
+
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="min-h-screen bg-[#FFF6BF] text-amber-950 flex items-center justify-center p-5 font-sans">
+          <div className="bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-6 max-w-md w-full shadow-[6px_6px_0_#78350F] text-center space-y-4">
+            <h2 className="text-2xl font-black">Coś poszło nie tak</h2>
+            <p className="text-xs font-bold text-red-800 bg-red-100 border-2 border-red-400 rounded-xl p-3 break-words">
+              {String(this.state.error?.message || this.state.error || "Nieznany błąd")}
+            </p>
+            <p className="text-xs font-bold text-amber-800">
+              Jeśli otworzyłeś link w skanerze aparatu, wybierz w menu przeglądarki „Otwórz w Chrome”.
+            </p>
+            <button
+              onClick={() => window.location.reload()}
+              className="w-full py-3 rounded-2xl bg-amber-400 border-[3px] border-amber-950 font-black shadow-[3px_3px_0_#78350F]"
+            >
+              Odśwież stronę
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function SmartAsset({ basePath, alt, className, style, fallback }) {
   const exts = [".png", ".jpg", ".jpeg", ".webp"];
@@ -560,28 +635,64 @@ function createEmptyStats() {
   };
 }
 
-export default function App() {
+function AppInner() {
   useWakeLock();
-  const params = new URLSearchParams(window.location.search);
-  const joinRoomCode = params.get("room")?.toUpperCase();
+  const [joinRoomCode, setJoinRoomCode] = useState(() => getRoomCodeFromUrl());
+
+  function handleJoinByCode(code) {
+    const clean = String(code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!clean) return;
+    try {
+      const nextUrl = `${window.location.pathname}?room=${clean}`;
+      window.history.replaceState({}, "", nextUrl);
+    } catch {
+      // ignore
+    }
+    setJoinRoomCode(clean);
+  }
+
+  function handleLeaveJoinView() {
+    try {
+      window.history.replaceState({}, "", window.location.pathname);
+    } catch {
+      // ignore
+    }
+    setJoinRoomCode("");
+  }
 
   if (joinRoomCode) {
-    return <PhoneController roomCode={joinRoomCode} />;
+    return (
+      <PhoneController
+        roomCode={joinRoomCode}
+        onChangeRoomCode={handleJoinByCode}
+        onBackToStart={handleLeaveJoinView}
+      />
+    );
   }
-  return <TvHostApp />;
+  return <TvHostApp onManualJoin={handleJoinByCode} />;
+}
+
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <AppInner />
+    </AppErrorBoundary>
+  );
 }
 
 /* ============================================================================
    EKRAN TV (HOST DISPLAY)
    ============================================================================ */
-function TvHostApp() {
+function TvHostApp({ onManualJoin }) {
   const [roomCode, setRoomCode] = useState(() => {
-    const saved = sessionStorage.getItem("dopasowani_tv_room");
+    const saved = safeStorageGet("session", "dopasowani_tv_room");
     if (saved) return saved;
     const fresh = generateRoomCode();
-    sessionStorage.setItem("dopasowani_tv_room", fresh);
+    safeStorageSet("session", "dopasowani_tv_room", fresh);
     return fresh;
   });
+  const [manualJoinOpen, setManualJoinOpen] = useState(false);
+  const [manualCodeInput, setManualCodeInput] = useState("");
 
   // Prawdziwy stan logowania Firebase Auth
   const [authUser, setAuthUser] = useState(null);
@@ -652,17 +763,21 @@ function TvHostApp() {
   const maxTileIdx = Math.max(1, tiles.length - 1);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      const plain = toPlainUser(u);
-      setAuthUser(plain);
-      if (!isUserAdmin(plain)) {
-        setEditorOpen(false);
-        setJsonModalOpen(false);
-        setDevOpen(false);
-        setPreviewAsGuest(false);
-      }
-    });
-    return () => unsub();
+    try {
+      const unsub = onAuthStateChanged(auth, (u) => {
+        const plain = toPlainUser(u);
+        setAuthUser(plain);
+        if (!isUserAdmin(plain)) {
+          setEditorOpen(false);
+          setJsonModalOpen(false);
+          setDevOpen(false);
+          setPreviewAsGuest(false);
+        }
+      });
+      return () => unsub();
+    } catch {
+      return undefined;
+    }
   }, []);
 
   useEffect(() => {
@@ -685,7 +800,7 @@ function TvHostApp() {
         const remoteTiles = toArray(snap.val());
         if (remoteTiles.length >= 2) {
           setTiles(remoteTiles);
-          localStorage.setItem(`dopasowani_map_${selectedMapId}_v3`, JSON.stringify(remoteTiles));
+          safeStorageSet("local", `dopasowani_map_${selectedMapId}_v3`, JSON.stringify(remoteTiles));
         }
       }
     });
@@ -696,7 +811,7 @@ function TvHostApp() {
     if (!effectiveAdmin) return;
     const indexed = nextTiles.map((t, idx) => ({ ...t, id: idx }));
     setTiles(indexed);
-    localStorage.setItem(`dopasowani_map_${selectedMapId}_v3`, JSON.stringify(indexed));
+    safeStorageSet("local", `dopasowani_map_${selectedMapId}_v3`, JSON.stringify(indexed));
     update(ref(db, `rooms/${roomCode}`), { boardTiles: indexed }).catch(() => {});
 
     // Globalny zapis oficjalnej mapy (chroniony przez Reguły Firebase — tylko zweryfikowany ADMIN_EMAIL)
@@ -987,7 +1102,7 @@ function TvHostApp() {
   // Anty-cheat (dwutorowy: pomiar na żywo na TV + odbiór raportów awaryjnych po powrocie)
   useEffect(() => {
     const phase = room?.phase;
-    if (phase !== "INPUT" && phase !== "ALL_BATTLE" && phase !== "JUDGE") return;
+    if (phase !== "INPUT" && phase !== "ALL_BATTLE" && phase !== "JUDGE" && phase !== "BATTLE_RESULT") return;
 
     const triggerCheat = (leaveId, playerIdToBump, playerName) => {
       if (!leaveId || handledLeaveIdsRef.current.has(leaveId)) return;
@@ -1053,16 +1168,8 @@ function TvHostApp() {
     if (activeIds.length === 0) return;
     if (!activeIds.every((id) => playersObj[id]?.ready)) return;
 
-    if (room.currentTurn.tileType === "TABOO") {
-      update(ref(db, `rooms/${roomCode}`), {
-        phase: "COUNTDOWN",
-        "currentTurn/nextPhaseAfterCountdown": "INPUT",
-        "currentTurn/countdownEndsAt": Date.now() + 3000,
-      });
-    } else {
-      update(ref(db, `rooms/${roomCode}`), { phase: "ROLLING" });
-    }
-  }, [room?.phase, room?.players, room?.currentTurn?.activePlayerIds, room?.currentTurn?.tileType, roomCode]);
+    update(ref(db, `rooms/${roomCode}`), { phase: "ROLLING" });
+  }, [room?.phase, room?.players, room?.currentTurn?.activePlayerIds, roomCode]);
 
   useEffect(() => {
     if (room?.phase !== "ROLLING") return;
@@ -1083,9 +1190,11 @@ function TvHostApp() {
     }, 1300);
 
     const goCountdown = setTimeout(() => {
+      const nextPhase =
+        roomRef.current?.currentTurn?.tileType === "BATTLE" ? "ALL_BATTLE" : "INPUT";
       update(ref(db, `rooms/${roomCode}`), {
         phase: "COUNTDOWN",
-        "currentTurn/nextPhaseAfterCountdown": "INPUT",
+        "currentTurn/nextPhaseAfterCountdown": nextPhase,
         "currentTurn/countdownEndsAt": Date.now() + 3000,
       });
     }, 2200);
@@ -1115,9 +1224,7 @@ function TvHostApp() {
         if (!curRoom) return;
         const nextPhase = curRoom.currentTurn?.nextPhaseAfterCountdown || "INPUT";
         const dur =
-          nextPhase === "ALL_BATTLE"
-            ? 35
-            : curRoom.currentTurn?.tileType === "FAST"
+          curRoom.currentTurn?.tileType === "FAST"
             ? 20
             : curRoom.settings?.roundTimeSec || 40;
         playTone("go", mutedRef.current);
@@ -1186,7 +1293,10 @@ function TvHostApp() {
       ? toArray(playersObj[activeIds[1]]?.words)
       : buildSoloMockWords(wordsA, wordLimit);
 
-    const forbidden = toArray(currentRoom.currentTurn?.prompt?.forbidden);
+    const forbidden =
+      currentRoom.currentTurn?.tileType === "TABOO"
+        ? toArray(currentRoom.currentTurn?.prompt?.forbidden)
+        : [];
     const pairs = autoMatchLists(wordsA, wordsB, forbidden);
     if (pairs.length > 0) playTone("match", mutedRef.current);
 
@@ -1205,15 +1315,20 @@ function TvHostApp() {
 
     Object.entries(teamsObj).forEach(([tid, team]) => {
       const pIds = Object.keys(playersObj).filter((pid) => playersObj[pid].team === tid);
-      const wA = toArray(playersObj[pIds[0]]?.words);
-      const wB = pIds[1] ? toArray(playersObj[pIds[1]]?.words) : buildSoloMockWords(wA, wordLimit);
+      if (pIds.length === 0) return;
+      const pA = playersObj[pIds[0]];
+      const pB = pIds[1] ? playersObj[pIds[1]] : null;
+      const wA = toArray(pA?.words);
+      const wB = pB ? toArray(pB.words) : buildSoloMockWords(wA, wordLimit);
       const pairs = autoMatchLists(wA, wB);
       battleResults[tid] = {
         name: team.name,
         color: team.color,
-        score: pairs.length,
-        adj: 0,
-        pairs: pairs.map((p) => (p.wordA === p.wordB ? p.wordA : `${p.wordA} = ${p.wordB}`)),
+        playerAName: pA?.name || "Gracz 1",
+        playerBName: pB?.name || "Bot (Test)",
+        wordsA: wA,
+        wordsB: wB,
+        matchedPairs: pairs,
       };
     });
 
@@ -1221,7 +1336,6 @@ function TvHostApp() {
     update(ref(db, `rooms/${roomCode}`), {
       phase: "BATTLE_RESULT",
       "currentTurn/battleResults": battleResults,
-      "currentTurn/triggerBattleNext": false,
     });
   }
 
@@ -1320,7 +1434,7 @@ function TvHostApp() {
       return;
     }
     const fresh = generateRoomCode();
-    sessionStorage.setItem("dopasowani_tv_room", fresh);
+    safeStorageSet("session", "dopasowani_tv_room", fresh);
     setDisplayPositions({});
     bounceQueueRef.current = {};
     handledBounceAtRef.current = null;
@@ -1496,7 +1610,7 @@ function TvHostApp() {
                     zIndex: safeZ,
                   }}
                   className={`absolute -translate-x-1/2 transition-all duration-200 ease-out flex flex-col items-center pointer-events-none ${
-                    isHopping ? "-translate-y-[112%] scale-110" : "-translate-y-[82%] scale-100"
+                    isHopping ? "-translate-y-[108%] scale-110" : "-translate-y-[78%] scale-100"
                   }`}
                 >
                   <PawnVisual
@@ -1505,16 +1619,6 @@ function TvHostApp() {
                     filter={meta.filter}
                     name={team.name}
                   />
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md font-black text-white shadow-md -mt-1 whitespace-nowrap border border-black/30 ${
-                      sameTileCount >= 2
-                        ? "text-[clamp(8px,0.62vw,12px)]"
-                        : "text-[clamp(10px,0.8vw,15px)]"
-                    }`}
-                    style={{ backgroundColor: meta.hex }}
-                  >
-                    {team.name}
-                  </span>
                 </div>
               );
             })}
@@ -1657,7 +1761,7 @@ function TvHostApp() {
               </button>
               <button
                 onClick={() => {
-                  localStorage.removeItem(`dopasowani_map_${currentMap.id}_v3`);
+                  safeStorageRemove("local", `dopasowani_map_${currentMap.id}_v3`);
                   saveTilesForCurrentMap(currentMap.defaultTiles);
                 }}
                 className="w-full px-3 py-2 rounded-xl bg-white border-2 border-amber-900 text-left"
@@ -1839,7 +1943,7 @@ function TvHostApp() {
                       { type: "SHORTCUT", title: "Skrót / Most", desc: "Min. 3 trafienia = skok +5 pól" },
                       { type: "TRAP", title: "Czarna dziura (-2)", desc: "0–1 trafień = cofnięcie o 2 pola" },
                       { type: "REVERSE", title: "Cofanie ruchu (←)", desc: "Wejście cofa o tyle pól, ile zdobyłeś pkt" },
-                      { type: "BATTLE", title: "Bitwa Wszystkich", desc: "Wszyscy naraz, zwycięzca +3 pola" },
+                      { type: "BATTLE", title: "Bitwa Wszystkich", desc: "W kolejnej turze grają wszyscy naraz; każdy rusza się za trafienia" },
                       { type: "START", title: "Pole START", desc: "Początek trasy" },
                       { type: "FINISH", title: "Pole META", desc: "Koniec trasy (min. 2 trafienia)" },
                     ].map((opt) => {
@@ -2001,10 +2105,18 @@ function TvHostApp() {
                 <>
                   <div>
                     <div className="text-[11px] font-black uppercase tracking-wider text-amber-800 leading-tight">
-                      Następna tura · Pole {activeTeam.position || 0}/{maxTileIdx}
+                      {currentTurn.tileType === "BATTLE"
+                        ? `Tura drużyny ${activeTeam.name} · Pole ${activeTeam.position || 0}/${maxTileIdx}`
+                        : `Następna tura · Pole ${activeTeam.position || 0}/${maxTileIdx}`}
                     </div>
                     <div className="text-lg md:text-xl font-black flex items-center gap-2 flex-wrap leading-tight">
-                      <span style={{ color: activeTeam.color }}>{activeTeam.name}</span>
+                      <span
+                        style={{
+                          color: currentTurn.tileType === "BATTLE" ? "#B45309" : activeTeam.color,
+                        }}
+                      >
+                        {currentTurn.tileType === "BATTLE" ? "BITWA WSZYSTKICH!" : activeTeam.name}
+                      </span>
                       <span
                         className="text-xs px-2 py-0.5 rounded-full border-2 font-black"
                         style={{
@@ -2020,9 +2132,11 @@ function TvHostApp() {
                     </div>
                     <p className="text-[11px] font-bold text-amber-900 leading-tight">{tileMeta.desc}</p>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-[11px] font-black text-amber-800 mb-0.5">Gotowość drużyny:</div>
-                    <div className="flex gap-1.5 justify-end">
+                  <div className="text-right shrink-0 max-w-[48%]">
+                    <div className="text-[11px] font-black text-amber-800 mb-0.5">
+                      {currentTurn.tileType === "BATTLE" ? "Gotowość graczy:" : "Gotowość drużyny:"}
+                    </div>
+                    <div className="flex gap-1.5 justify-end flex-wrap">
                       {toArray(currentTurn.activePlayerIds).map((pid) => {
                         const p = playersObj[pid];
                         return (
@@ -2050,9 +2164,7 @@ function TvHostApp() {
                     <div className="text-sm md:text-lg font-black leading-tight">{room.lastMoveText}</div>
                   </div>
                   <div className="text-xs font-black bg-amber-300 px-3 py-1.5 rounded-xl border-2 border-amber-950 shrink-0">
-                    {currentTurn.triggerBattleNext
-                      ? "Host odpala Bitwę Wszystkich →"
-                      : "Host klika „Następna tura” →"}
+                    Host klika „Następna tura” →
                   </div>
                 </div>
               )}
@@ -2070,10 +2182,10 @@ function TvHostApp() {
   const promptTextLen = (currentTurn.prompt?.text || "").length;
 
   return (
-    <div className="min-h-screen bg-[#FFF6BF] text-amber-950 flex flex-col select-none font-sans">
-      <header className="px-5 py-2.5 flex items-center justify-between border-b-2 border-amber-300/70 bg-[#FFF2A6]/80 gap-2 flex-wrap">
-        <div className="flex items-center gap-3">
-          <span className="text-2xl font-black tracking-tight text-amber-950">DOPASOWANI</span>
+    <div className="h-screen w-screen overflow-hidden bg-[#FFF6BF] text-amber-950 flex flex-col select-none font-sans">
+      <header className="shrink-0 px-4 py-1.5 flex items-center justify-between border-b-2 border-amber-300/70 bg-[#FFF2A6]/80 gap-2 flex-wrap">
+        <div className="flex items-center gap-2.5">
+          <span className="text-xl md:text-2xl font-black tracking-tight text-amber-950">DOPASOWANI</span>
           <span className="px-3 py-0.5 rounded-full bg-white border-2 border-amber-900 font-black text-sm shadow-[2px_2px_0_#78350F]">
             POKÓJ: {roomCode}
           </span>
@@ -2182,7 +2294,7 @@ function TvHostApp() {
         </div>
       )}
 
-      <main className="flex-1 flex items-center justify-center p-3 md:p-5">
+      <main className="flex-1 min-h-0 overflow-hidden flex items-center justify-center p-2 md:p-3">
         {activeAlert && (
           <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[75] w-[92vw] max-w-2xl bg-red-600 text-white border-4 border-amber-950 rounded-2xl p-4 flex items-center justify-center gap-3 text-xl md:text-2xl font-black animate-bounce shadow-[4px_4px_0_#78350F] pointer-events-none">
             <ShieldAlert className="w-8 h-8 shrink-0" />
@@ -2192,53 +2304,104 @@ function TvHostApp() {
 
         {/* === EKRAN 1: WELCOME === */}
         {room.phase === "WELCOME" && (
-          <div className="w-full max-w-xl bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-8 shadow-[8px_8px_0_#78350F] flex flex-col items-center text-center gap-5">
-            <h1 className="text-5xl font-black tracking-tight">Dopasowani</h1>
+          <div className="w-full max-w-xl max-h-full overflow-y-auto bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-4 md:p-6 shadow-[6px_6px_0_#78350F] flex flex-col items-center text-center gap-2.5 md:gap-3.5">
+            <h1 className="text-[clamp(1.85rem,4.8vh,3rem)] font-black tracking-tight leading-none">
+              Dopasowani
+            </h1>
 
-            <div className="p-4 bg-white border-4 border-amber-950 rounded-2xl shadow-[4px_4px_0_#78350F]">
-              <QRCodeSVG value={joinUrl} size={210} bgColor="#FFFFFF" fgColor="#1C1917" />
+            <div className="p-3 bg-white border-4 border-amber-950 rounded-2xl shadow-[4px_4px_0_#78350F]">
+              <QRCodeSVG
+                value={joinUrl}
+                size={220}
+                level="M"
+                bgColor="#FFFFFF"
+                fgColor="#000000"
+                style={{ width: "min(28vh, 200px)", height: "min(28vh, 200px)" }}
+              />
             </div>
 
-            <p className="text-base font-bold max-w-md">
+            <p className="text-xs md:text-sm font-bold max-w-md leading-snug">
               Zeskanuj kod QR telefonem, aby dołączyć jako Host — bez rejestracji i całkowicie za darmo!
             </p>
-            <p className="text-xs text-amber-800 font-mono bg-amber-100 px-3 py-1 rounded-lg">{joinUrl}</p>
+            <p className="text-[11px] text-amber-800 font-mono bg-amber-100 px-3 py-1 rounded-lg max-w-full truncate">
+              {joinUrl}
+            </p>
 
-            <div className="w-full max-w-xs flex flex-col gap-2.5 pt-1">
+            <div className="w-full max-w-xs flex flex-col gap-2 pt-0.5">
               <button
                 onClick={() => update(ref(db, `rooms/${roomCode}`), { phase: "LOBBY" })}
-                className="w-full py-3 rounded-2xl bg-amber-400 border-[3px] border-amber-950 font-black text-xl shadow-[4px_4px_0_#78350F] hover:bg-amber-300"
+                className="w-full py-2.5 rounded-2xl bg-amber-400 border-[3px] border-amber-950 font-black text-lg shadow-[4px_4px_0_#78350F] hover:bg-amber-300"
               >
                 Przejdź do Lobby →
               </button>
               <button
                 onClick={() => setShowAuthModal(true)}
-                className="w-full py-2.5 rounded-2xl bg-[#FFF6BF] border-2 border-amber-950 font-bold text-sm hover:bg-amber-200 flex items-center justify-center gap-2"
+                className="w-full py-2 rounded-2xl bg-[#FFF6BF] border-2 border-amber-950 font-bold text-xs md:text-sm hover:bg-amber-200 flex items-center justify-center gap-2"
               >
                 <LogIn className="w-4 h-4" />
                 {authUser ? "Twoje konto" : "Zaloguj / Zarejestruj"}
               </button>
+
+              {!manualJoinOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setManualJoinOpen(true)}
+                  className="text-xs font-bold text-amber-900 underline pt-0.5"
+                >
+                  Otwierasz na telefonie? Wpisz kod pokoju ręcznie
+                </button>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onManualJoin?.(manualCodeInput);
+                  }}
+                  className="flex gap-1.5 pt-1"
+                >
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={manualCodeInput}
+                    onChange={(e) => setManualCodeInput(e.target.value.toUpperCase())}
+                    placeholder="Kod pokoju (np. K4WG)"
+                    className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white border-2 border-amber-950 font-black text-sm uppercase text-center"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3.5 py-1.5 rounded-xl bg-green-400 border-2 border-amber-950 font-black text-xs"
+                  >
+                    Dołącz
+                  </button>
+                </form>
+              )}
             </div>
           </div>
         )}
 
         {/* === EKRAN 2: LOBBY === */}
         {room.phase === "LOBBY" && (
-          <div className="w-full max-w-6xl bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-6 md:p-8 shadow-[8px_8px_0_#78350F] grid grid-cols-1 md:grid-cols-12 gap-6">
-            <div className="md:col-span-5 flex flex-col items-center md:items-start gap-4 border-b-2 md:border-b-0 md:border-r-2 border-amber-200 pb-6 md:pb-0 md:pr-6">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-white border-[3px] border-amber-950 rounded-2xl shadow-[4px_4px_0_#78350F]">
-                  <QRCodeSVG value={joinUrl} size={145} />
+          <div className="w-full max-w-6xl max-h-full overflow-y-auto bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-4 md:p-5 shadow-[6px_6px_0_#78350F] grid grid-cols-1 md:grid-cols-12 gap-4">
+            <div className="md:col-span-5 flex flex-col items-center md:items-start gap-2.5 border-b-2 md:border-b-0 md:border-r-2 border-amber-200 pb-4 md:pb-0 md:pr-5">
+              <div className="flex items-center gap-3.5">
+                <div className="p-2.5 bg-white border-[3px] border-amber-950 rounded-2xl shadow-[3px_3px_0_#78350F] shrink-0">
+                  <QRCodeSVG
+                    value={joinUrl}
+                    size={160}
+                    level="M"
+                    bgColor="#FFFFFF"
+                    fgColor="#000000"
+                    style={{ width: "min(18vh, 135px)", height: "min(18vh, 135px)" }}
+                  />
                 </div>
                 <div>
-                  <h2 className="text-3xl font-black leading-tight">Dołącz do gry</h2>
-                  <p className="text-sm font-bold text-amber-800 mt-1">Kod: {roomCode}</p>
-                  <p className="text-xs text-amber-700 mt-1">Zeskanuj aparatem w telefonie</p>
+                  <h2 className="text-2xl md:text-3xl font-black leading-tight">Dołącz do gry</h2>
+                  <p className="text-sm font-black text-amber-900 mt-0.5">Kod: {roomCode}</p>
+                  <p className="text-xs text-amber-700 mt-0.5">Zeskanuj aparatem w telefonie</p>
                 </div>
               </div>
 
-              <div className="w-full space-y-3 mt-1">
-                <div className="p-3 rounded-2xl bg-[#FFF6BF] border-2 border-amber-900">
+              <div className="w-full space-y-2 mt-0.5">
+                <div className="p-2.5 rounded-2xl bg-[#FFF6BF] border-2 border-amber-900">
                   <div className="flex items-center justify-between text-xs font-black uppercase text-amber-900">
                     <span>Plansza</span>
                     {!isPremium && (
@@ -2247,14 +2410,14 @@ function TvHostApp() {
                       </span>
                     )}
                   </div>
-                  <div className="mt-2 flex gap-2 flex-wrap">
+                  <div className="mt-1.5 flex gap-2 flex-wrap">
                     {MAPS_CATALOG.map((m) => {
                       const locked = m.premium && !isPremium;
                       return (
                         <button
                           key={m.id}
                           disabled={locked}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border-2 border-amber-900 ${
+                          className={`px-2.5 py-1 rounded-xl text-xs font-bold border-2 border-amber-900 ${
                             selectedMapId === m.id
                               ? "bg-amber-400"
                               : locked
@@ -2270,8 +2433,8 @@ function TvHostApp() {
                   </div>
                 </div>
 
-                <div className="p-3 rounded-2xl bg-[#FFF6BF] border-2 border-amber-900">
-                  <div className="flex items-center justify-between text-xs font-black uppercase text-amber-900 mb-2">
+                <div className="p-2.5 rounded-2xl bg-[#FFF6BF] border-2 border-amber-900">
+                  <div className="flex items-center justify-between text-xs font-black uppercase text-amber-900 mb-1.5">
                     <span>Pionki</span>
                     {!isPremium && (
                       <span className="flex items-center gap-1">
@@ -2287,7 +2450,7 @@ function TvHostApp() {
                           key={p.id}
                           disabled={locked}
                           onClick={() => update(ref(db, `rooms/${roomCode}/settings`), { selectedPawnId: p.id })}
-                          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border-2 border-amber-900 flex items-center gap-1.5 ${
+                          className={`px-2.5 py-1 rounded-xl text-xs font-bold border-2 border-amber-900 flex items-center gap-1.5 ${
                             pawnId === p.id
                               ? "bg-amber-400"
                               : locked
@@ -2308,7 +2471,7 @@ function TvHostApp() {
                   </div>
                 </div>
 
-                <div className="text-xs font-bold text-amber-900 bg-amber-100 p-3 rounded-xl border border-amber-300">
+                <div className="text-xs font-bold text-amber-900 bg-amber-100 px-3 py-2 rounded-xl border border-amber-300">
                   Plansza: <b>{currentMap.name}</b> ({tiles.length} pól) · Czas:{" "}
                   <b>{room.settings?.roundTimeSec || 40}s</b>
                   {room.settings?.testSoloMode ? " · Tryb testowy: WŁ." : ""}
@@ -2316,22 +2479,22 @@ function TvHostApp() {
               </div>
             </div>
 
-            <div className="md:col-span-7 flex flex-col justify-between gap-4">
+            <div className="md:col-span-7 flex flex-col justify-between gap-3">
               <div>
-                <h3 className="text-2xl font-black flex items-center gap-2 mb-3">
-                  <Users className="w-6 h-6" /> Gracze i Drużyny ({playersList.length})
+                <h3 className="text-xl md:text-2xl font-black flex items-center gap-2 mb-2">
+                  <Users className="w-5 h-5" /> Gracze i Drużyny ({playersList.length})
                 </h3>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {TEAMS_META.map((tm) => {
                     const members = playersList.filter((p) => p.team === tm.id);
                     return (
                       <div
                         key={tm.id}
-                        className="p-3 rounded-2xl border-[3px] border-amber-950 shadow-[3px_3px_0_#78350F]"
+                        className="p-2.5 rounded-2xl border-[3px] border-amber-950 shadow-[3px_3px_0_#78350F]"
                         style={{ backgroundColor: tm.light }}
                       >
-                        <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center justify-between mb-1.5">
                           <span className="font-black text-sm" style={{ color: tm.hex }}>
                             {tm.name}
                           </span>
@@ -2339,14 +2502,14 @@ function TvHostApp() {
                             {members.length}/2
                           </span>
                         </div>
-                        <div className="space-y-1 min-h-[52px]">
+                        <div className="space-y-1 min-h-[44px]">
                           {members.length === 0 ? (
                             <div className="text-xs text-amber-900/50 italic">Wolne miejsce…</div>
                           ) : (
                             members.map((m) => (
                               <div
                                 key={m.id}
-                                className="bg-white px-2 py-1 rounded-lg border border-amber-900 text-xs font-bold flex items-center gap-1"
+                                className="bg-white px-2 py-0.5 rounded-lg border border-amber-900 text-xs font-bold flex items-center gap-1"
                               >
                                 {m.isHost && <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
                                 <span className="truncate">{m.name}</span>
@@ -2361,13 +2524,13 @@ function TvHostApp() {
               </div>
 
               <div className="space-y-2">
-                <div className="bg-amber-200/70 border-2 border-amber-900 rounded-2xl p-4 text-center font-bold text-base">
+                <div className="bg-amber-200/70 border-2 border-amber-900 rounded-2xl p-3 text-center font-bold text-sm">
                   Host ({playersList.find((p) => p.isHost)?.name || "pierwszy gracz"}) wybiera ustawienia i klika{" "}
                   <span className="font-black uppercase">START GRY</span> na swoim telefonie.
                 </div>
                 <button
                   onClick={exitTvLobby}
-                  className="w-full py-2.5 rounded-xl bg-white border-2 border-amber-900 font-black text-xs hover:bg-amber-100 flex items-center justify-center gap-1.5"
+                  className="w-full py-2 rounded-xl bg-white border-2 border-amber-900 font-black text-xs hover:bg-amber-100 flex items-center justify-center gap-1.5"
                 >
                   <LogOut className="w-4 h-4" />
                   {playersList.length === 0 ? "← Wróć na ekran startowy" : "Opuść Lobby i utwórz nowy pokój"}
@@ -2379,43 +2542,51 @@ function TvHostApp() {
 
         {/* === EKRAN 2B: LOSOWANIE SŁOWO / OBRAZEK === */}
         {room.phase === "ROLLING" && (
-          <div className="w-full max-w-4xl bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-10 shadow-[8px_8px_0_#78350F] flex flex-col items-center text-center gap-7">
-            <div className="flex items-center gap-3 flex-wrap justify-center">
+          <div className="w-full max-w-4xl max-h-full bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-5 md:p-8 shadow-[8px_8px_0_#78350F] flex flex-col items-center text-center gap-4 md:gap-6">
+            <div className="flex items-center gap-2.5 flex-wrap justify-center">
               <span
-                className="px-6 py-2 rounded-2xl text-white font-black text-3xl border-[3px] border-amber-950"
-                style={{ backgroundColor: activeTeam?.color || "#2563EB" }}
+                className="px-5 py-1.5 rounded-2xl text-white font-black text-2xl md:text-3xl border-[3px] border-amber-950"
+                style={{
+                  backgroundColor:
+                    currentTurn.tileType === "BATTLE" ? "#B45309" : activeTeam?.color || "#2563EB",
+                }}
               >
-                {activeTeam?.name}
+                {currentTurn.tileType === "BATTLE" ? "BITWA WSZYSTKICH!" : activeTeam?.name}
               </span>
-              <span className="px-5 py-2 rounded-2xl bg-blue-100 border-[3px] border-blue-800 text-blue-950 font-black text-2xl">
+              <span className="px-4 py-1.5 rounded-2xl bg-blue-100 border-[3px] border-blue-800 text-blue-950 font-black text-xl md:text-2xl">
                 {currentTurn.wordLimit || 5} SŁÓW DO WPISANIA
               </span>
+              {currentTurn.tileType === "TABOO" && (
+                <span className="px-4 py-1.5 rounded-2xl bg-orange-100 border-[3px] border-orange-700 text-orange-950 font-black text-xl md:text-2xl">
+                  TABU (ZAKAZANE SŁOWA)
+                </span>
+              )}
             </div>
 
-            <div className="text-base font-black uppercase tracking-widest text-amber-800">
+            <div className="text-sm md:text-base font-black uppercase tracking-widest text-amber-800">
               {rollLocked ? "Wylosowano kategorię!" : "Losuję kategorię rundy…"}
             </div>
 
-            <div className="grid grid-cols-2 gap-6 w-full max-w-2xl">
+            <div className="grid grid-cols-2 gap-5 w-full max-w-2xl">
               <div
-                className={`p-10 rounded-3xl border-4 border-amber-950 flex flex-col items-center gap-4 transition-all ${
+                className={`p-6 md:p-8 rounded-3xl border-4 border-amber-950 flex flex-col items-center gap-3 transition-all ${
                   rollPreview === "WORD"
                     ? "bg-amber-400 scale-105 shadow-[6px_6px_0_#78350F]"
                     : "bg-[#FFF6BF] opacity-40 scale-95"
                 }`}
               >
-                <Type className="w-20 h-20" />
-                <span className="text-4xl font-black">SŁOWO</span>
+                <Type className="w-14 h-14 md:w-16 md:h-16" />
+                <span className="text-2xl md:text-4xl font-black">SŁOWO</span>
               </div>
               <div
-                className={`p-10 rounded-3xl border-4 border-amber-950 flex flex-col items-center gap-4 transition-all ${
+                className={`p-6 md:p-8 rounded-3xl border-4 border-amber-950 flex flex-col items-center gap-3 transition-all ${
                   rollPreview === "IMAGE"
                     ? "bg-green-400 scale-105 shadow-[6px_6px_0_#78350F]"
                     : "bg-[#FFF6BF] opacity-40 scale-95"
                 }`}
               >
-                <ImageIcon className="w-20 h-20" />
-                <span className="text-4xl font-black">OBRAZEK</span>
+                <ImageIcon className="w-14 h-14 md:w-16 md:h-16" />
+                <span className="text-2xl md:text-4xl font-black">OBRAZEK</span>
               </div>
             </div>
           </div>
@@ -2423,9 +2594,9 @@ function TvHostApp() {
 
         {/* === EKRAN 2C: ODLICZANIE 3..2..1 === */}
         {room.phase === "COUNTDOWN" && (
-          <div className="w-full max-w-3xl bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-12 shadow-[8px_8px_0_#78350F] flex flex-col items-center text-center gap-6">
+          <div className="w-full max-w-3xl max-h-full bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-6 md:p-10 shadow-[8px_8px_0_#78350F] flex flex-col items-center text-center gap-4">
             <span
-              className="px-7 py-2.5 rounded-2xl text-white font-black text-3xl border-[3px] border-amber-950"
+              className="px-6 py-2 rounded-2xl text-white font-black text-2xl md:text-3xl border-[3px] border-amber-950"
               style={{
                 backgroundColor:
                   currentTurn.nextPhaseAfterCountdown === "ALL_BATTLE"
@@ -2434,43 +2605,43 @@ function TvHostApp() {
               }}
             >
               {currentTurn.nextPhaseAfterCountdown === "ALL_BATTLE"
-                ? "BITWA WSZYSTKICH!"
+                ? `BITWA WSZYSTKICH · ${currentTurn.promptKind === "IMAGE" ? "OBRAZEK" : "SŁOWO"}`
                 : `${activeTeam?.name} · ${
                     currentTurn.tileType === "TABOO"
-                      ? "TABU"
+                      ? `TABU (${currentTurn.promptKind === "IMAGE" ? "OBRAZEK" : "SŁOWO"})`
                       : currentTurn.promptKind === "IMAGE"
                       ? "OBRAZEK"
                       : "SŁOWO"
                   }`}
             </span>
-            <div className="text-base font-black uppercase tracking-widest text-amber-800">
+            <div className="text-sm md:text-base font-black uppercase tracking-widest text-amber-800">
               Przygotujcie klawiatury! ({currentTurn.wordLimit || 5} słów)
             </div>
-            <div className="text-[140px] leading-none font-black text-amber-950 animate-bounce">
+            <div className="text-[clamp(5rem,18vh,9rem)] leading-none font-black text-amber-950 animate-bounce">
               {countdownNum > 0 ? countdownNum : "START!"}
             </div>
           </div>
         )}
 
-        {/* === EKRAN 3: AKCJA (POWIĘKSZONY POD TV) === */}
+        {/* === EKRAN 3: AKCJA (DOPASOWANY 100% DO WYSOKOŚCI KAŻDEGO TV) === */}
         {(room.phase === "INPUT" || room.phase === "ALL_BATTLE") && (
-          <div className="w-[96vw] max-w-[1650px] min-h-[calc(100vh-88px)] bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-5 md:p-7 shadow-[8px_8px_0_#78350F] flex flex-col justify-between gap-4">
-            <div className="w-full flex items-center justify-between flex-wrap gap-3">
-              <div className="flex items-center gap-3 flex-wrap">
+          <div className="w-[96vw] max-w-[1650px] h-full bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-3 md:p-5 shadow-[6px_6px_0_#78350F] flex flex-col justify-between gap-2.5 md:gap-3 overflow-hidden">
+            <div className="shrink-0 w-full flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <span
-                  className="px-6 py-2 rounded-2xl text-white font-black text-3xl md:text-4xl border-[3px] border-amber-950 shadow-[3px_3px_0_#78350F]"
+                  className="px-5 py-1.5 rounded-2xl text-white font-black text-2xl md:text-3xl border-[3px] border-amber-950 shadow-[3px_3px_0_#78350F]"
                   style={{
                     backgroundColor: room.phase === "ALL_BATTLE" ? "#B45309" : activeTeam?.color || "#2563EB",
                   }}
                 >
                   {room.phase === "ALL_BATTLE" ? "BITWA WSZYSTKICH!" : activeTeam?.name}
                 </span>
-                <span className="px-5 py-2 rounded-xl bg-blue-100 border-2 border-blue-800 text-blue-950 font-black text-lg md:text-xl">
+                <span className="px-4 py-1.5 rounded-xl bg-blue-100 border-2 border-blue-800 text-blue-950 font-black text-base md:text-lg">
                   Limit: {currentTurn.wordLimit || 5} słów
                 </span>
                 {currentTurn.tileType !== "NORMAL" && (
                   <span
-                    className="px-5 py-2 rounded-xl border-2 font-black text-lg md:text-xl"
+                    className="px-4 py-1.5 rounded-xl border-2 font-black text-base md:text-lg"
                     style={{ backgroundColor: tileMeta.bg, borderColor: tileMeta.color, color: tileMeta.color }}
                   >
                     {tileMeta.label}
@@ -2479,7 +2650,7 @@ function TvHostApp() {
               </div>
 
               <div
-                className={`text-5xl md:text-7xl font-black px-7 py-2 rounded-2xl border-[3px] border-amber-950 shadow-[4px_4px_0_#78350F] leading-none ${
+                className={`text-4xl md:text-6xl font-black px-5 py-1.5 rounded-2xl border-[3px] border-amber-950 shadow-[4px_4px_0_#78350F] leading-none ${
                   secondsLeft <= 5 ? "bg-red-500 text-white animate-pulse" : "bg-[#FFF6BF]"
                 }`}
               >
@@ -2487,50 +2658,52 @@ function TvHostApp() {
               </div>
             </div>
 
-            <div className="flex-1 w-full py-5 px-6 rounded-3xl bg-[#FFF6BF] border-4 border-amber-950 flex flex-col items-center justify-center text-center gap-4 min-h-[54vh]">
+            <div className="flex-1 min-h-0 w-full py-3 px-4 rounded-2xl bg-[#FFF6BF] border-4 border-amber-950 flex flex-col items-center justify-center text-center gap-2 overflow-hidden">
               {currentTurn.prompt?.slug ? (
                 <>
-                  <div className="bg-white border-4 border-amber-950 rounded-3xl p-1 shadow-[6px_6px_0_#78350F] flex items-center justify-center overflow-hidden w-[min(56vh,520px)] h-[min(56vh,520px)] md:w-[min(60vh,580px)] md:h-[min(60vh,580px)]">
-                    <SmartAsset
-                      basePath={`/assets/images/${currentTurn.prompt.slug}`}
-                      alt={currentTurn.prompt.label}
-                      className="w-full h-full object-contain scale-[1.12] grayscale contrast-125 mix-blend-multiply"
-                      fallback={
-  <div className="w-full h-full flex flex-col items-center justify-center border-4 border-dashed border-amber-950 rounded-2xl px-4 text-center">
-    <span className="text-4xl md:text-6xl font-black tracking-tight text-amber-950">
-      {currentTurn.prompt.label}
-    </span>
-    <span className="text-sm font-bold text-amber-800 mt-2">
-      Brak pliku: /assets/images/{currentTurn.prompt.slug}
-    </span>
-  </div>
-}
-                    />
+                  <div className="flex-1 min-h-0 w-full flex items-center justify-center">
+                    <div className="h-full max-h-[54vh] aspect-square max-w-full bg-white border-4 border-amber-950 rounded-3xl p-1 shadow-[6px_6px_0_#78350F] flex items-center justify-center overflow-hidden">
+                      <SmartAsset
+                        basePath={`/assets/images/${currentTurn.prompt.slug}`}
+                        alt={currentTurn.prompt.label}
+                        className="w-full h-full object-contain scale-[1.12] grayscale contrast-125 mix-blend-multiply"
+                        fallback={
+                          <div className="w-full h-full flex flex-col items-center justify-center border-4 border-dashed border-amber-950 rounded-2xl px-4 text-center">
+                            <span className="text-3xl md:text-5xl font-black tracking-tight text-amber-950">
+                              {currentTurn.prompt.label}
+                            </span>
+                            <span className="text-xs font-bold text-amber-800 mt-2">
+                              Brak pliku: /assets/images/{currentTurn.prompt.slug}
+                            </span>
+                          </div>
+                        }
+                      />
+                    </div>
                   </div>
-                  <div className="text-lg md:text-2xl font-black uppercase tracking-widest text-amber-800">
+                  <div className="shrink-0 text-sm md:text-xl font-black uppercase tracking-widest text-amber-800">
                     Wpisujcie skojarzenia do obrazka!
                   </div>
                 </>
               ) : (
                 <div
-                  className={`font-black tracking-wide text-amber-950 break-words max-w-full px-4 leading-[1.08] ${
+                  className={`font-black tracking-wide text-amber-950 break-words max-w-full px-4 leading-[1.06] ${
                     promptTextLen > 14
-                      ? "text-[clamp(2.8rem,6.2vw,6.2rem)]"
-                      : "text-[clamp(3.6rem,8.8vw,8.8rem)]"
+                      ? "text-[clamp(2rem,5.5vw,5.5rem)]"
+                      : "text-[clamp(2.8rem,7.8vw,7.8rem)]"
                   }`}
                 >
                   {currentTurn.prompt?.text}
                 </div>
               )}
 
-              {currentTurn.prompt?.forbidden && (
-                <div className="mt-2 px-7 py-3 rounded-2xl bg-red-100 border-[3px] border-red-600 text-red-900 font-black text-2xl md:text-4xl">
+              {currentTurn.tileType === "TABOO" && currentTurn.prompt?.forbidden && (
+                <div className="shrink-0 px-5 py-1.5 md:py-2 rounded-2xl bg-red-100 border-[3px] border-red-600 text-red-900 font-black text-lg md:text-3xl">
                   ZAKAZANE SŁOWA: {toArray(currentTurn.prompt.forbidden).join(" · ")}
                 </div>
               )}
             </div>
 
-            <div className="w-full flex justify-center gap-3 flex-wrap">
+            <div className="shrink-0 w-full flex justify-center gap-2.5 flex-wrap">
               {(room.phase === "ALL_BATTLE" ? Object.keys(playersObj) : toArray(currentTurn.activePlayerIds)).map(
                 (pid) => {
                   const p = playersObj[pid];
@@ -2541,20 +2714,20 @@ function TvHostApp() {
                   return (
                     <div
                       key={pid}
-                      className="flex items-center gap-3 px-5 py-2.5 rounded-2xl border-2 border-amber-950"
+                      className="flex items-center gap-2.5 px-4 py-1.5 rounded-2xl border-2 border-amber-950"
                       style={{ backgroundColor: room.phase === "ALL_BATTLE" ? tMeta.light : "#FEF3C7" }}
                     >
                       <span
-                        className="font-black text-xl md:text-2xl"
+                        className="font-black text-base md:text-xl"
                         style={{ color: room.phase === "ALL_BATTLE" ? tMeta.hex : "#451A03" }}
                       >
                         {p.name}
                       </span>
-                      <div className="flex gap-1.5">
+                      <div className="flex gap-1">
                         {Array.from({ length: limit }).map((_, dot) => (
                           <span
                             key={dot}
-                            className={`w-5 h-5 md:w-6 md:h-6 rounded-full border-2 border-amber-950 ${
+                            className={`w-4 h-4 md:w-5 md:h-5 rounded-full border-2 border-amber-950 ${
                               dot < count ? "bg-green-500" : "bg-white"
                             }`}
                           />
@@ -2568,48 +2741,124 @@ function TvHostApp() {
           </div>
         )}
 
-        {/* === EKRAN 3B: WYNIKI BITWY WSZYSTKICH === */}
+        {/* === EKRAN 3B: WYNIKI BITWY WSZYSTKICH (WSZYSTKIE ODPOWIEDZI) === */}
         {room.phase === "BATTLE_RESULT" && (
-          <div className="w-full max-w-5xl bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-8 shadow-[8px_8px_0_#78350F] flex flex-col gap-6">
-            <div className="text-center space-y-1">
-              <h2 className="text-4xl font-black">WYNIKI BITWY WSZYSTKICH!</h2>
-              <p className="text-sm font-bold text-amber-800">
-                Drużyna (lub drużyny) z największą liczbą trafień dostają <b>+3 pola</b>! Host może skorygować punkty na telefonie.
-              </p>
+          <div className="w-[96vw] max-w-[1650px] h-full bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-3.5 md:p-5 shadow-[6px_6px_0_#78350F] flex flex-col gap-3 overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between border-b-2 border-amber-200 pb-2 flex-wrap gap-2">
+              <div>
+                <h2 className="text-2xl md:text-3xl font-black leading-tight">WYNIKI BITWY WSZYSTKICH!</h2>
+                <p className="text-xs md:text-sm font-bold text-amber-800">
+                  Każda drużyna przesuwa pionek o liczbę swoich wspólnych trafień.
+                </p>
+              </div>
+              <span className="text-sm md:text-base font-black bg-amber-200 px-4 py-1.5 rounded-xl border-2 border-amber-900 flex items-center gap-2">
+                <Gavel className="w-4 h-4 md:w-5 md:h-5" /> Sędziuje:{" "}
+                {playersObj[currentTurn.judgePlayerId]?.name || "Host"}
+              </span>
             </div>
 
             {(() => {
               const results = currentTurn.battleResults || {};
-              const rows = Object.entries(results)
-                .map(([tid, r]) => ({ tid, ...r, total: Math.max(0, (r.score || 0) + (r.adj || 0)) }))
-                .sort((a, b) => b.total - a.total);
-              const topScore = rows[0]?.total || 0;
+              const entries = Object.entries(results);
+              const limit = currentTurn.wordLimit || 6;
+              const gridCols =
+                entries.length <= 2
+                  ? "grid-cols-1 md:grid-cols-2"
+                  : entries.length <= 4
+                  ? "grid-cols-1 md:grid-cols-2"
+                  : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3";
 
               return (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {rows.map((row) => {
-                    const isLeader = topScore > 0 && row.total === topScore;
+                <div className={`flex-1 min-h-0 overflow-y-auto pr-1 grid ${gridCols} gap-3 content-start`}>
+                  {entries.map(([tid, r]) => {
+                    const wordsA = toArray(r.wordsA);
+                    const wordsB = toArray(r.wordsB);
+                    const pairs = toArray(r.matchedPairs);
+                    const matchedIdxA = new Set(pairs.map((p) => p.idxA));
+                    const matchedIdxB = new Set(pairs.map((p) => p.idxB));
+
                     return (
                       <div
-                        key={row.tid}
-                        className={`p-5 rounded-2xl border-[3px] border-amber-950 flex flex-col gap-2 ${
-                          isLeader ? "bg-amber-300 shadow-[4px_4px_0_#78350F]" : "bg-[#FFF6BF]"
-                        }`}
+                        key={tid}
+                        className="p-3 rounded-2xl border-[3px] border-amber-950 bg-[#FFF6BF] shadow-[3px_3px_0_#78350F] flex flex-col gap-2"
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-black text-2xl flex items-center gap-2" style={{ color: row.color }}>
-                            {isLeader && <Trophy className="w-6 h-6 text-amber-900" />}
-                            {row.name}
+                        <div className="flex items-center justify-between gap-2 border-b-2 border-amber-300 pb-1.5">
+                          <span
+                            className="px-3 py-0.5 rounded-xl text-white font-black text-lg border-2 border-amber-950"
+                            style={{ backgroundColor: r.color }}
+                          >
+                            {r.name}
                           </span>
-                          <span className="text-3xl font-black">
-                            {row.total} pkt {isLeader ? "(+3 pola)" : ""}
+                          <span className="text-xl md:text-2xl font-black text-amber-950">
+                            +{pairs.length} PKT
                           </span>
                         </div>
-                        <div className="text-xs font-bold text-amber-900">
-                          {toArray(row.pairs).length > 0
-                            ? `Trafienia: ${toArray(row.pairs).join(", ")}`
-                            : "Brak automatycznych trafień"}
-                          {row.adj ? ` · Korekta Hosta: ${row.adj > 0 ? `+${row.adj}` : row.adj}` : ""}
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="space-y-1">
+                            <div className="text-xs font-black text-center uppercase text-amber-900 truncate">
+                              {r.playerAName}
+                            </div>
+                            {Array.from({ length: limit }).map((_, i) => {
+                              const w = wordsA[i];
+                              const isMatch = matchedIdxA.has(i);
+                              return (
+                                <div
+                                  key={i}
+                                  className={`px-2 py-0.5 rounded-lg border-2 text-xs md:text-sm font-bold flex items-center justify-between gap-1 ${
+                                    isMatch
+                                      ? "bg-green-200 border-green-700 text-green-950"
+                                      : "bg-white border-amber-900/60"
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    {i + 1}. {w || "—"}
+                                  </span>
+                                  {isMatch && <Check className="w-3.5 h-3.5 text-green-700 shrink-0" />}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="text-xs font-black text-center uppercase text-amber-900 truncate">
+                              {r.playerBName}
+                            </div>
+                            {Array.from({ length: limit }).map((_, i) => {
+                              const w = wordsB[i];
+                              const isMatch = matchedIdxB.has(i);
+                              return (
+                                <div
+                                  key={i}
+                                  className={`px-2 py-0.5 rounded-lg border-2 text-xs md:text-sm font-bold flex items-center justify-between gap-1 ${
+                                    isMatch
+                                      ? "bg-green-200 border-green-700 text-green-950"
+                                      : "bg-white border-amber-900/60"
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    {i + 1}. {w || "—"}
+                                  </span>
+                                  {isMatch && <Check className="w-3.5 h-3.5 text-green-700 shrink-0" />}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {pairs.length === 0 ? (
+                            <span className="text-xs font-bold text-amber-800">Brak wspólnych trafień</span>
+                          ) : (
+                            pairs.map((pair, idx) => (
+                              <span
+                                key={idx}
+                                className="px-2 py-0.5 rounded-lg bg-white border-2 border-green-700 text-green-900 text-xs font-black"
+                              >
+                                {pair.wordA === pair.wordB ? pair.wordA : `${pair.wordA} = ${pair.wordB}`}
+                              </span>
+                            ))
+                          )}
                         </div>
                       </div>
                     );
@@ -2617,30 +2866,26 @@ function TvHostApp() {
                 </div>
               );
             })()}
-
-            <div className="text-center text-sm font-black bg-amber-200 border-2 border-amber-900 rounded-2xl py-3">
-              Host zatwierdza wyniki Bitwy na swoim telefonie →
-            </div>
           </div>
         )}
 
         {/* === EKRAN 4: WERYFIKACJA SŁÓW === */}
         {room.phase === "JUDGE" && (
-          <div className="w-full max-w-6xl bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-6 md:p-8 shadow-[8px_8px_0_#78350F] flex flex-col gap-5">
-            <div className="flex items-center justify-between border-b-2 border-amber-200 pb-3 flex-wrap gap-2">
-              <div className="flex items-center gap-3">
+          <div className="w-[96vw] max-w-6xl h-full bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-3.5 md:p-5 shadow-[6px_6px_0_#78350F] flex flex-col gap-3 overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between border-b-2 border-amber-200 pb-2 flex-wrap gap-2">
+              <div className="flex items-center gap-2.5">
                 <span
-                  className="px-5 py-1.5 rounded-2xl text-white font-black text-2xl md:text-3xl border-[3px] border-amber-950"
+                  className="px-4 py-1 rounded-2xl text-white font-black text-xl md:text-2xl border-[3px] border-amber-950"
                   style={{ backgroundColor: activeTeam?.color || "#2563EB" }}
                 >
                   {activeTeam?.name}
                 </span>
-                <span className="px-3 py-1 rounded-xl bg-blue-100 border-2 border-blue-800 text-blue-950 font-black text-sm">
+                <span className="px-3 py-1 rounded-xl bg-blue-100 border-2 border-blue-800 text-blue-950 font-black text-xs md:text-sm">
                   Limit {currentTurn.wordLimit || 5} słów
                 </span>
               </div>
-              <span className="text-base font-black bg-amber-200 px-5 py-2 rounded-xl border-2 border-amber-900 flex items-center gap-2">
-                <Gavel className="w-5 h-5" /> Sędziuje: {playersObj[currentTurn.judgePlayerId]?.name || "Host"}
+              <span className="text-sm md:text-base font-black bg-amber-200 px-4 py-1.5 rounded-xl border-2 border-amber-900 flex items-center gap-2">
+                <Gavel className="w-4 h-4 md:w-5 md:h-5" /> Sędziuje: {playersObj[currentTurn.judgePlayerId]?.name || "Host"}
               </span>
             </div>
 
@@ -2656,7 +2901,8 @@ function TvHostApp() {
               const pairs = toArray(currentTurn.matchedPairs);
               const matchedIdxA = new Set(pairs.map((p) => p.idxA));
               const matchedIdxB = new Set(pairs.map((p) => p.idxB));
-              const forbidden = toArray(currentTurn.prompt?.forbidden);
+              const forbidden =
+                currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
               const mult = currentTurn.tileType === "FAST" ? 2 : 1;
               const compactRow = limit > 6;
               const guessesObj = currentTurn.guesses || {};
@@ -2664,10 +2910,10 @@ function TvHostApp() {
 
               return (
                 <>
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-                    <div className="md:col-span-4 bg-[#FFF6BF] border-[3px] border-amber-950 rounded-2xl p-4">
-                      <h3 className="font-black text-2xl mb-3 text-center">{pA?.name}</h3>
-                      <div className="space-y-1.5">
+                  <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-3.5 items-stretch overflow-hidden">
+                    <div className="md:col-span-4 bg-[#FFF6BF] border-[3px] border-amber-950 rounded-2xl p-3 flex flex-col min-h-0 overflow-hidden">
+                      <h3 className="shrink-0 font-black text-xl md:text-2xl mb-2 text-center truncate">{pA?.name}</h3>
+                      <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
                         {Array.from({ length: limit }).map((_, i) => {
                           const w = wordsA[i];
                           const isMatch = matchedIdxA.has(i);
@@ -2675,7 +2921,7 @@ function TvHostApp() {
                           return (
                             <div
                               key={i}
-                              className={`px-3.5 ${compactRow ? "py-1.5 text-base" : "py-2.5 text-xl"} rounded-xl border-2 font-bold flex items-center justify-between gap-2 ${
+                              className={`px-3 ${compactRow ? "py-1 text-sm md:text-base" : "py-1.5 text-base md:text-lg"} rounded-xl border-2 font-bold flex items-center justify-between gap-2 ${
                                 isMatch
                                   ? "bg-green-200 border-green-700 text-green-950"
                                   : isForb
@@ -2694,31 +2940,33 @@ function TvHostApp() {
                       </div>
                     </div>
 
-                    <div className="md:col-span-4 flex flex-col items-center justify-center bg-amber-100 border-[3px] border-amber-950 rounded-2xl p-5 text-center gap-3">
-                      <div className="w-14 h-14 rounded-full bg-green-500 border-[3px] border-amber-950 flex items-center justify-center text-white shadow-[3px_3px_0_#78350F]">
-                        <Check className="w-9 h-9 stroke-[3]" />
+                    <div className="md:col-span-4 flex flex-col items-center justify-center bg-amber-100 border-[3px] border-amber-950 rounded-2xl p-4 text-center gap-2.5 min-h-0 overflow-hidden">
+                      <div className="shrink-0 w-12 h-12 rounded-full bg-green-500 border-[3px] border-amber-950 flex items-center justify-center text-white shadow-[3px_3px_0_#78350F]">
+                        <Check className="w-7 h-7 stroke-[3]" />
                       </div>
-                      <div className="space-y-1.5 w-full max-h-60 overflow-y-auto">
+                      <div className="space-y-1.5 w-full flex-1 min-h-0 overflow-y-auto flex flex-col justify-center">
                         {pairs.length === 0 ? (
                           <div className="text-base font-bold text-amber-800">Brak wspólnych trafień</div>
                         ) : (
                           pairs.map((pair, idx) => (
                             <div
                               key={idx}
-                              className="bg-white border-2 border-green-700 rounded-xl py-1.5 px-3 font-black text-lg text-green-900"
+                              className="bg-white border-2 border-green-700 rounded-xl py-1 px-3 font-black text-base md:text-lg text-green-900"
                             >
                               {pair.wordA === pair.wordB ? pair.wordA : `${pair.wordA} = ${pair.wordB}`}
                             </div>
                           ))
                         )}
                       </div>
-                      <div className="text-6xl font-black text-amber-950 mt-1">{pairs.length * mult} PKT</div>
-                      {mult > 1 && <span className="text-sm font-black text-amber-800">(Mnożnik x2 za Szybką Piłkę!)</span>}
+                      <div className="shrink-0 text-[clamp(2.5rem,7vh,3.75rem)] leading-none font-black text-amber-950">
+                        {pairs.length * mult} PKT
+                      </div>
+                      {mult > 1 && <span className="shrink-0 text-xs md:text-sm font-black text-amber-800">(Mnożnik x2 za Szybką Piłkę!)</span>}
                     </div>
 
-                    <div className="md:col-span-4 bg-[#FFF6BF] border-[3px] border-amber-950 rounded-2xl p-4">
-                      <h3 className="font-black text-2xl mb-3 text-center">{pB?.name}</h3>
-                      <div className="space-y-1.5">
+                    <div className="md:col-span-4 bg-[#FFF6BF] border-[3px] border-amber-950 rounded-2xl p-3 flex flex-col min-h-0 overflow-hidden">
+                      <h3 className="shrink-0 font-black text-xl md:text-2xl mb-2 text-center truncate">{pB?.name}</h3>
+                      <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
                         {Array.from({ length: limit }).map((_, i) => {
                           const w = wordsB[i];
                           const isMatch = matchedIdxB.has(i);
@@ -2726,7 +2974,7 @@ function TvHostApp() {
                           return (
                             <div
                               key={i}
-                              className={`px-3.5 ${compactRow ? "py-1.5 text-base" : "py-2.5 text-xl"} rounded-xl border-2 font-bold flex items-center justify-between gap-2 ${
+                              className={`px-3 ${compactRow ? "py-1 text-sm md:text-base" : "py-1.5 text-base md:text-lg"} rounded-xl border-2 font-bold flex items-center justify-between gap-2 ${
                                 isMatch
                                   ? "bg-green-200 border-green-700 text-green-950"
                                   : isForb
@@ -2747,7 +2995,7 @@ function TvHostApp() {
                   </div>
 
                   {guessesList.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold bg-amber-100 px-4 py-2 rounded-xl border border-amber-400">
+                    <div className="shrink-0 flex flex-wrap items-center justify-center gap-2 text-xs font-bold bg-amber-100 px-3 py-1.5 rounded-xl border border-amber-400">
                       <span className="uppercase font-black text-amber-900">Typy widzów:</span>
                       {guessesList.map(([pid, bucket]) => {
                         const hit =
@@ -2757,7 +3005,7 @@ function TvHostApp() {
                         return (
                           <span
                             key={pid}
-                            className={`px-2.5 py-1 rounded-lg border ${
+                            className={`px-2.5 py-0.5 rounded-lg border ${
                               hit ? "bg-green-300 border-green-800" : "bg-white border-amber-700"
                             }`}
                           >
@@ -2775,19 +3023,19 @@ function TvHostApp() {
 
         {/* === EKRAN 6: ZWYCIĘZCY + STATYSTYKI === */}
         {room.phase === "FINISHED" && (
-          <div className="w-full max-w-3xl bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-8 shadow-[8px_8px_0_#78350F] text-center flex flex-col items-center gap-5">
-            <Trophy className="w-20 h-20 text-amber-500 drop-shadow" />
-            <h1 className="text-4xl md:text-5xl font-black">
+          <div className="w-full max-w-3xl max-h-full overflow-y-auto bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-5 md:p-6 shadow-[6px_6px_0_#78350F] text-center flex flex-col items-center gap-3.5">
+            <Trophy className="w-14 h-14 md:w-16 md:h-16 text-amber-500 drop-shadow shrink-0" />
+            <h1 className="text-2xl md:text-4xl font-black leading-tight">
               ZWYCIĘŻAJĄ: {teamsObj[room.winnerTeamId]?.name}!
             </h1>
 
-            <div className="w-full space-y-2 text-left">
+            <div className="w-full space-y-1.5 text-left">
               {Object.entries(teamsObj)
                 .sort((a, b) => (b[1].position || 0) - (a[1].position || 0))
                 .map(([tid, t], idx) => (
                   <div
                     key={tid}
-                    className="flex justify-between items-center bg-[#FFF6BF] border-2 border-amber-950 px-5 py-3 rounded-xl font-black text-xl"
+                    className="flex justify-between items-center bg-[#FFF6BF] border-2 border-amber-950 px-4 py-2 rounded-xl font-black text-base md:text-lg"
                   >
                     <span>
                       {idx + 1}. {t.name}
@@ -2799,18 +3047,18 @@ function TvHostApp() {
                 ))}
             </div>
 
-            <div className="w-full grid grid-cols-3 gap-3 text-center">
-              <div className="bg-amber-100 border-2 border-amber-950 rounded-2xl p-3">
+            <div className="w-full grid grid-cols-3 gap-2.5 text-center">
+              <div className="bg-amber-100 border-2 border-amber-950 rounded-2xl p-2.5">
                 <div className="text-[11px] font-black uppercase text-amber-800">Rozegrane rundy</div>
-                <div className="text-3xl font-black">{stats.roundsPlayed || 0}</div>
+                <div className="text-2xl md:text-3xl font-black">{stats.roundsPlayed || 0}</div>
               </div>
-              <div className="bg-green-100 border-2 border-green-800 rounded-2xl p-3">
+              <div className="bg-green-100 border-2 border-green-800 rounded-2xl p-2.5">
                 <div className="text-[11px] font-black uppercase text-green-900">Łącznie trafień</div>
-                <div className="text-3xl font-black">{stats.totalMatches || 0}</div>
+                <div className="text-2xl md:text-3xl font-black">{stats.totalMatches || 0}</div>
               </div>
-              <div className="bg-red-100 border-2 border-red-800 rounded-2xl p-3">
+              <div className="bg-red-100 border-2 border-red-800 rounded-2xl p-2.5">
                 <div className="text-[11px] font-black uppercase text-red-900">Alarmy anty-cheat</div>
-                <div className="text-3xl font-black">{totalAlerts}</div>
+                <div className="text-2xl md:text-3xl font-black">{totalAlerts}</div>
                 {totalAlerts > 0 && topCheater && (
                   <div className="text-[10px] font-bold truncate">Lider: {topCheater.name}</div>
                 )}
@@ -2818,13 +3066,13 @@ function TvHostApp() {
             </div>
 
             {stats.bestRoundScore?.points > 0 && (
-              <div className="text-sm font-black bg-amber-300 border-2 border-amber-950 rounded-xl px-4 py-2">
+              <div className="text-xs md:text-sm font-black bg-amber-300 border-2 border-amber-950 rounded-xl px-4 py-1.5">
                 Rekord rundy: {stats.bestRoundScore.teamName} — {stats.bestRoundScore.points} pkt
                 {stats.bestRoundScore.promptLabel ? ` (${stats.bestRoundScore.promptLabel})` : ""}
               </div>
             )}
 
-            <p className="text-sm font-bold text-amber-800">
+            <p className="text-xs md:text-sm font-bold text-amber-800">
               Host może rozpocząć rewanż tymi samymi składami na swoim telefonie!
             </p>
           </div>
@@ -2846,12 +3094,19 @@ function TvHostApp() {
 /* ============================================================================
    WIDOK TELEFONU (KONTROLER GRACZA / HOSTA / SĘDZIEGO)
    ============================================================================ */
-function PhoneController({ roomCode }) {
+function PhoneController({ roomCode, onChangeRoomCode, onBackToStart }) {
   const [room, setRoom] = useState(null);
+  const [roomStatus, setRoomStatus] = useState("loading"); // "loading" | "found" | "not_found" | "error"
+  const [roomErrorMsg, setRoomErrorMsg] = useState("");
+  const [slowConnect, setSlowConnect] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
+  const [altRoomInput, setAltRoomInput] = useState("");
   const [authUser, setAuthUser] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
 
-  const [playerId, setPlayerId] = useState(() => localStorage.getItem(`dopasowani_pid_${roomCode}`) || "");
+  const [playerId, setPlayerId] = useState(
+    () => safeStorageGet("local", `dopasowani_pid_${roomCode}`) || ""
+  );
   const [nick, setNick] = useState("");
   const [selectedTeam, setSelectedTeam] = useState("blue");
   const [inputWord, setInputWord] = useState("");
@@ -2861,6 +3116,7 @@ function PhoneController({ roomCode }) {
   const [countdownNum, setCountdownNum] = useState(3);
   const [pickA, setPickA] = useState(null);
   const [pickB, setPickB] = useState(null);
+  const [battleJudgeTeamId, setBattleJudgeTeamId] = useState("");
 
   const leaveTimerRef = useRef(null);
   const inputRef = useRef(null);
@@ -2873,16 +3129,59 @@ function PhoneController({ roomCode }) {
   const isRealAdmin = isUserAdmin(authUser);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => setAuthUser(toPlainUser(u)));
-    return () => unsub();
+    setPlayerId(safeStorageGet("local", `dopasowani_pid_${roomCode}`) || "");
+  }, [roomCode]);
+
+  useEffect(() => {
+    try {
+      const unsub = onAuthStateChanged(auth, (u) => setAuthUser(toPlainUser(u)));
+      return () => unsub();
+    } catch {
+      return undefined;
+    }
   }, []);
 
   useEffect(() => {
-    const unsub = onValue(ref(db, `rooms/${roomCode}`), (snap) => {
-      if (snap.exists()) setRoom(snap.val());
-    });
-    return () => unsub();
-  }, [roomCode]);
+    setRoom(null);
+    setRoomStatus("loading");
+    setRoomErrorMsg("");
+    setSlowConnect(false);
+
+    const slowTimer = setTimeout(() => setSlowConnect(true), 5000);
+    let unsub = null;
+
+    try {
+      const roomRefDb = ref(db, `rooms/${roomCode}`);
+      unsub = onValue(
+        roomRefDb,
+        (snap) => {
+          clearTimeout(slowTimer);
+          if (snap.exists()) {
+            setRoom(snap.val());
+            setRoomStatus("found");
+            setRoomErrorMsg("");
+          } else {
+            setRoom(null);
+            setRoomStatus("not_found");
+          }
+        },
+        (err) => {
+          clearTimeout(slowTimer);
+          setRoomStatus("error");
+          setRoomErrorMsg(err?.message || err?.code || "Błąd połączenia z bazą danych.");
+        }
+      );
+    } catch (err) {
+      clearTimeout(slowTimer);
+      setRoomStatus("error");
+      setRoomErrorMsg(err?.message || "Nie udało się uruchomić połączenia z grą.");
+    }
+
+    return () => {
+      clearTimeout(slowTimer);
+      if (typeof unsub === "function") unsub();
+    };
+  }, [roomCode, retryTick]);
 
   const fallbackTiles = getMapById(room?.settings?.selectedMapId || "klasyczna").defaultTiles;
   const boardTiles = toArray(room?.boardTiles).length > 1 ? toArray(room.boardTiles) : fallbackTiles;
@@ -2890,7 +3189,8 @@ function PhoneController({ roomCode }) {
   const me = playerId ? playersObj[playerId] : null;
   const currentTurn = room?.currentTurn || {};
   const wordLimit = currentTurn.wordLimit || 5;
-  const forbidden = toArray(currentTurn.prompt?.forbidden);
+  const forbidden =
+    currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
   const isActivePlayer =
     room?.phase === "ALL_BATTLE" || toArray(currentTurn.activePlayerIds).includes(playerId);
   const isJudge =
@@ -2905,6 +3205,12 @@ function PhoneController({ roomCode }) {
 
   const myWords = toArray(me?.words);
   const myGuess = currentTurn.guesses?.[playerId];
+
+  useEffect(() => {
+    setPickA(null);
+    setPickB(null);
+    setBattleJudgeTeamId("");
+  }, [room?.phase]);
 
   // Auto-przewijanie siatki słów do najnowszego wpisu na bardzo małych ekranach
   useEffect(() => {
@@ -3013,7 +3319,8 @@ function PhoneController({ roomCode }) {
           awayMs >= 1500 &&
           (phaseRef.current === "INPUT" ||
             phaseRef.current === "ALL_BATTLE" ||
-            phaseRef.current === "JUDGE")
+            phaseRef.current === "JUDGE" ||
+            phaseRef.current === "BATTLE_RESULT")
         ) {
           update(ref(db, `rooms/${roomCode}/currentTurn/antiCheatReports/${pending.id}`), {
             playerId,
@@ -3056,7 +3363,7 @@ function PhoneController({ roomCode }) {
     if (room.phase === "WELCOME") updates.phase = "LOBBY";
 
     await update(ref(db, `rooms/${roomCode}`), updates);
-    localStorage.setItem(`dopasowani_pid_${roomCode}`, newId);
+    safeStorageSet("local", `dopasowani_pid_${roomCode}`, newId);
     setPlayerId(newId);
   }
 
@@ -3094,7 +3401,7 @@ function PhoneController({ roomCode }) {
     }
 
     await update(ref(db, `rooms/${roomCode}`), updates);
-    localStorage.removeItem(`dopasowani_pid_${roomCode}`);
+    safeStorageRemove("local", `dopasowani_pid_${roomCode}`);
     setPlayerId("");
     setInputWord("");
   }
@@ -3243,6 +3550,25 @@ function PhoneController({ roomCode }) {
     update(ref(db, `rooms/${roomCode}/currentTurn`), { matchedPairs: pairs });
   }
 
+  function toggleBattleManualLink(tid, idxA, idxB, wordA, wordB) {
+    const curPairs = [...toArray(currentTurn.battleResults?.[tid]?.matchedPairs)];
+    const filtered = curPairs.filter((p) => p.idxA !== idxA && p.idxB !== idxB);
+    filtered.push({ idxA, idxB, wordA, wordB, auto: false });
+    update(ref(db, `rooms/${roomCode}/currentTurn/battleResults/${tid}`), {
+      matchedPairs: filtered,
+    });
+    setPickA(null);
+    setPickB(null);
+  }
+
+  function removeBattlePair(tid, index) {
+    const curPairs = [...toArray(currentTurn.battleResults?.[tid]?.matchedPairs)];
+    curPairs.splice(index, 1);
+    update(ref(db, `rooms/${roomCode}/currentTurn/battleResults/${tid}`), {
+      matchedPairs: curPairs,
+    });
+  }
+
   function judgeApproveAndMove() {
     if (!room || !currentTurn) return;
     const validPairs = toArray(currentTurn.matchedPairs).filter(
@@ -3316,8 +3642,9 @@ function PhoneController({ roomCode }) {
       msg = `Cofanie ruchu (←)! ${team.name} weszli na pole ${bounceFrom} i cofają się o ${steps} pkt → na pole ${newPos}.`;
     }
 
-    const triggerBattle = landedTile?.type === "BATTLE" && newPos !== oldPos;
-    if (triggerBattle) msg += " Weszli na pole BITWA WSZYSTKICH!";
+    if (landedTile?.type === "BATTLE" && newPos !== oldPos) {
+      msg += " Weszli na pole BITWA WSZYSTKICH — w ich kolejnej turze zagrają wszyscy!";
+    }
 
     update(ref(db, `rooms/${roomCode}`), {
       [`teams/${tid}/position`]: newPos,
@@ -3326,70 +3653,86 @@ function PhoneController({ roomCode }) {
       lastMoveText: msg,
       lastMoveType: moveType,
       lastMoveBounce,
-      "currentTurn/triggerBattleNext": triggerBattle,
     });
   }
 
-  function applyBattleResultsAsHost() {
+  function applyBattleResultsAsJudge() {
     if (!room) return;
     const results = currentTurn.battleResults || {};
     const lastIdx = boardTiles.length - 1;
-    let best = 0;
-
-    const totals = {};
-    Object.entries(results).forEach(([tid, r]) => {
-      const val = Math.max(0, (r.score || 0) + (r.adj || 0));
-      totals[tid] = val;
-      if (val > best) best = val;
-    });
-
-    const winners = best > 0 ? Object.keys(totals).filter((tid) => totals[tid] === best) : [];
     const updates = {};
-    let finisherId = null;
-
-    winners.forEach((tid) => {
-      const curPos = room.teams[tid]?.position || 0;
-      const newPos = Math.min(lastIdx, curPos + 3);
-      updates[`teams/${tid}/position`] = newPos;
-      if (newPos >= lastIdx && !finisherId) finisherId = tid;
-    });
+    const movedParts = [];
+    const finishers = [];
+    let totalBattleMatches = 0;
 
     const prevStats = room.stats || createEmptyStats();
-    const totalBattleMatches = Object.values(totals).reduce((a, b) => a + b, 0);
+    const promptLabel = currentTurn.prompt?.label || currentTurn.prompt?.text || "";
+    let bestRoundScore = prevStats.bestRoundScore || { teamName: "", points: 0, promptLabel: "" };
+
+    Object.entries(results).forEach(([tid, r]) => {
+      const score = toArray(r.matchedPairs).length;
+      totalBattleMatches += score;
+      if (score > (bestRoundScore.points || 0)) {
+        bestRoundScore = { teamName: r.name, points: score, promptLabel };
+      }
+      if (score <= 0) return;
+
+      const curPos = room.teams[tid]?.position || 0;
+      const rawPos = curPos + score;
+      let newPos = rawPos;
+
+      if (rawPos >= lastIdx) {
+        if (score >= 2) {
+          newPos = lastIdx;
+          finishers.push({ tid, rawPos, score });
+        } else {
+          newPos = lastIdx - 1;
+        }
+      }
+
+      updates[`teams/${tid}/position`] = newPos;
+      movedParts.push(`${r.name} +${score}`);
+    });
+
     updates.stats = {
       ...prevStats,
       roundsPlayed: (prevStats.roundsPlayed || 0) + 1,
       totalMatches: (prevStats.totalMatches || 0) + totalBattleMatches,
+      bestRoundScore,
     };
 
-    if (finisherId) {
+    if (finishers.length > 0) {
+      finishers.sort((a, b) => {
+        if (b.rawPos !== a.rawPos) return b.rawPos - a.rawPos;
+        if (b.score !== a.score) return b.score - a.score;
+        if (a.tid === currentTurn.teamId) return -1;
+        if (b.tid === currentTurn.teamId) return 1;
+        return 0;
+      });
       update(ref(db, `rooms/${roomCode}`), {
         ...updates,
         phase: "FINISHED",
-        winnerTeamId: finisherId,
+        winnerTeamId: finishers[0].tid,
         lastMoveBounce: null,
       });
       return;
     }
 
-    const winNames = winners.map((tid) => room.teams[tid]?.name).join(", ");
     update(ref(db, `rooms/${roomCode}`), {
       ...updates,
       phase: "MOVE",
       lastMoveBounce: null,
-      lastMoveType: winners.length > 0 ? "shortcut" : "normal",
+      lastMoveType: movedParts.length > 0 ? "shortcut" : "normal",
       lastMoveText:
-        winners.length > 0
-          ? `Bitwa Wszystkich! Wygrywają: ${winNames} (${best} trafień → +3 pola!)`
-          : "Bitwa Wszystkich bez trafień — nikt się nie rusza!",
-      "currentTurn/triggerBattleNext": false,
+        movedParts.length > 0
+          ? `Bitwa Wszystkich! Ruchy: ${movedParts.join(" · ")}`
+          : "Bitwa Wszystkich bez wspólnych trafień — nikt się nie rusza!",
     });
   }
 
   function nextTurnAsHost() {
     if (!room) return;
     const order = toArray(room.turnOrder).length > 0 ? toArray(room.turnOrder) : Object.keys(room.teams || {});
-    const triggerBattle = room.currentTurn?.triggerBattleNext;
     const usedIds = toArray(room.usedPromptIds);
     const usedWordCategories = toArray(room.usedWordCategories);
     const lastWordCategory = room.lastWordCategory || null;
@@ -3400,42 +3743,23 @@ function PhoneController({ roomCode }) {
       playerResets[`players/${pid}/words`] = [];
     });
 
-    if (triggerBattle) {
-      const { prompt, promptKind, nextUsedWordCategories, nextLastWordCategory } =
-        pickSmartPrompt("NORMAL", usedIds, usedWordCategories, lastWordCategory);
-      update(ref(db, `rooms/${roomCode}`), {
-        ...playerResets,
-        phase: "COUNTDOWN",
-        usedPromptIds: [...usedIds, prompt.id],
-        usedWordCategories: nextUsedWordCategories,
-        lastWordCategory: nextLastWordCategory,
-        lastMoveBounce: null,
-        currentTurn: {
-          teamId: room.currentTurn.teamId,
-          tileType: "BATTLE",
-          wordLimit: 6,
-          prompt,
-          promptKind,
-          nextPhaseAfterCountdown: "ALL_BATTLE",
-          countdownEndsAt: Date.now() + 3000,
-          endsAt: null,
-          antiCheatAlert: null,
-          battleResults: null,
-        },
-      });
-      return;
-    }
-
     const nextIdx = ((room.turnIndex || 0) + 1) % order.length;
     const nextTeamId = order[nextIdx];
     const pos = room.teams[nextTeamId]?.position || 0;
     const tile = boardTiles[Math.min(pos, boardTiles.length - 1)] || boardTiles[0];
     const effectiveType =
       tile.type === "START" || tile.type === "FINISH" || tile.type === "REVERSE" ? "NORMAL" : tile.type;
+    const isBattleTurn = effectiveType === "BATTLE";
+
     const { prompt, promptKind, nextUsedWordCategories, nextLastWordCategory } =
       pickSmartPrompt(effectiveType, usedIds, usedWordCategories, lastWordCategory);
-    const activeIds = Object.keys(playersObj).filter((pid) => playersObj[pid].team === nextTeamId);
-    const otherIds = Object.keys(playersObj).filter((pid) => playersObj[pid].team !== nextTeamId);
+
+    const allPlayerIds = Object.keys(playersObj);
+    const activeIds = isBattleTurn
+      ? allPlayerIds
+      : allPlayerIds.filter((pid) => playersObj[pid].team === nextTeamId);
+    const otherIds = allPlayerIds.filter((pid) => playersObj[pid].team !== nextTeamId);
+    const hostId = allPlayerIds.find((pid) => playersObj[pid].isHost) || activeIds[0];
 
     update(ref(db, `rooms/${roomCode}`), {
       ...playerResets,
@@ -3448,15 +3772,16 @@ function PhoneController({ roomCode }) {
       currentTurn: {
         teamId: nextTeamId,
         activePlayerIds: activeIds,
-        judgePlayerId: otherIds[0] || activeIds[0],
+        judgePlayerId: isBattleTurn ? hostId : otherIds[0] || activeIds[0],
         tileType: effectiveType,
-        wordLimit: tile.wordLimit || 5,
+        wordLimit: tile.wordLimit || (isBattleTurn ? 6 : 5),
         tileId: pos,
         prompt,
         promptKind,
         endsAt: null,
         countdownEndsAt: null,
         matchedPairs: [],
+        battleResults: null,
         guesses: {},
         antiCheatAlert: null,
       },
@@ -3465,8 +3790,85 @@ function PhoneController({ roomCode }) {
 
   if (!room) {
     return (
-      <div className="min-h-screen bg-[#FFF6BF] flex items-center justify-center p-6 text-center font-bold text-amber-950">
-        Szukam pokoju {roomCode}…
+      <div className="min-h-screen bg-[#FFF6BF] flex items-center justify-center p-5 text-center text-amber-950 font-sans">
+        <div className="bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-6 max-w-sm w-full shadow-[6px_6px_0_#78350F] space-y-4">
+          <h1 className="text-2xl font-black">Dopasowani</h1>
+
+          {roomStatus === "loading" && (
+            <div className="space-y-2">
+              <p className="font-black text-base">Łączę z pokojem {roomCode}…</p>
+              {slowConnect && (
+                <p className="text-xs font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-xl p-2.5">
+                  Łączenie trwa dłużej niż zwykle. Jeśli skanowałeś aparatem na Androidzie, kliknij menu (⋮) i wybierz <b>„Otwórz w Chrome”</b>.
+                </p>
+              )}
+            </div>
+          )}
+
+          {roomStatus === "not_found" && (
+            <div className="space-y-2">
+              <p className="font-black text-base text-red-800">Nie znaleziono pokoju {roomCode}</p>
+              <p className="text-xs font-bold text-amber-800">
+                Sprawdź aktualny 4-znakowy kod na ekranie TV lub zeskanuj nowy kod QR.
+              </p>
+            </div>
+          )}
+
+          {roomStatus === "error" && (
+            <div className="space-y-2">
+              <p className="font-black text-base text-red-800">Problem z połączeniem</p>
+              <p className="text-xs font-bold text-red-900 bg-red-100 border border-red-400 rounded-xl p-2 break-words">
+                {roomErrorMsg}
+              </p>
+              <p className="text-xs font-bold text-amber-800">
+                Spróbuj otworzyć link bezpośrednio w przeglądarce Chrome (menu ⋮ → Otwórz w Chrome).
+              </p>
+            </div>
+          )}
+
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setRetryTick((n) => n + 1)}
+              className="w-full py-2.5 rounded-2xl bg-amber-400 border-[3px] border-amber-950 font-black text-sm shadow-[3px_3px_0_#78350F]"
+            >
+              Spróbuj ponownie
+            </button>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (altRoomInput.trim()) onChangeRoomCode?.(altRoomInput);
+              }}
+              className="flex gap-1.5"
+            >
+              <input
+                type="text"
+                maxLength={6}
+                value={altRoomInput}
+                onChange={(e) => setAltRoomInput(e.target.value.toUpperCase())}
+                placeholder="Wpisz inny kod…"
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border-2 border-amber-950 font-black text-sm uppercase text-center"
+              />
+              <button
+                type="submit"
+                className="px-3.5 py-2 rounded-xl bg-green-400 border-2 border-amber-950 font-black text-xs"
+              >
+                Wejdź
+              </button>
+            </form>
+
+            {onBackToStart && (
+              <button
+                type="button"
+                onClick={onBackToStart}
+                className="w-full text-xs font-bold text-amber-800 underline pt-1"
+              >
+                Wróć na ekran główny
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
@@ -3690,13 +4092,17 @@ function PhoneController({ roomCode }) {
           <div className="bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-6 shadow-[5px_5px_0_#78350F] text-center space-y-4 my-auto">
             {isActivePlayer ? (
               <>
-                <div className="text-xs font-black uppercase text-amber-800">Wasza kolej!</div>
+                <div className="text-xs font-black uppercase text-amber-800">
+                  {currentTurn.tileType === "BATTLE" ? "Grają wszyscy naraz!" : "Wasza kolej!"}
+                </div>
                 <h2 className="text-3xl font-black">
                   {currentTurn.tileType === "NORMAL" ? `${wordLimit} słów` : TILE_INFO[currentTurn.tileType]?.label}
                 </h2>
                 <div className="inline-block px-3 py-1 rounded-xl bg-blue-100 border-2 border-blue-800 text-blue-950 font-black text-sm">
                   Limit: {wordLimit} słów ·{" "}
-                  {currentTurn.tileType === "TABOO" ? "Zakazane słowa" : "Losowanie: Słowo / Obrazek"}
+                  {currentTurn.tileType === "TABOO"
+                    ? "Zakazane słowa (Słowo / Obrazek)"
+                    : "Losowanie: Słowo / Obrazek"}
                 </div>
                 <p className="text-sm font-bold">{TILE_INFO[currentTurn.tileType]?.desc}</p>
                 <button
@@ -3706,7 +4112,11 @@ function PhoneController({ roomCode }) {
                     me.ready ? "bg-green-300 opacity-80" : "bg-amber-400"
                   }`}
                 >
-                  {me.ready ? "CZEKAM NA PARTNERA ✓" : "JESTEM GOTOWY!"}
+                  {me.ready
+                    ? currentTurn.tileType === "BATTLE"
+                      ? "CZEKAM NA POZOSTAŁYCH ✓"
+                      : "CZEKAM NA PARTNERA ✓"
+                    : "JESTEM GOTOWY!"}
                 </button>
               </>
             ) : (
@@ -3920,68 +4330,178 @@ function PhoneController({ roomCode }) {
           ))}
 
         {room.phase === "BATTLE_RESULT" && (
-          <div className="bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-5 shadow-[5px_5px_0_#78350F] space-y-4 my-auto">
-            <h2 className="text-2xl font-black text-center">Wyniki Bitwy Wszystkich</h2>
-            {me.isHost ? (
-              <>
-                <p className="text-xs font-bold text-amber-800 text-center">
-                  Możesz dodać/odjąć punkt za synonimy, potem zatwierdź (+3 pola dla zwycięzców).
-                </p>
-                <div className="space-y-2">
-                  {Object.entries(currentTurn.battleResults || {}).map(([tid, r]) => {
-                    const total = Math.max(0, (r.score || 0) + (r.adj || 0));
-                    return (
-                      <div
-                        key={tid}
-                        className="flex items-center justify-between bg-[#FFF6BF] border-2 border-amber-950 rounded-2xl px-3 py-2"
-                      >
-                        <span className="font-black text-sm" style={{ color: r.color }}>
-                          {r.name}
-                        </span>
-                        <div className="flex items-center gap-2">
+          <div className="bg-[#FFFDF5] border-4 border-amber-950 rounded-3xl p-4 shadow-[5px_5px_0_#78350F] space-y-3 my-auto">
+            {isJudge ? (
+              (() => {
+                const results = currentTurn.battleResults || {};
+                const teamIds = Object.keys(results);
+                const activeTid =
+                  battleJudgeTeamId && results[battleJudgeTeamId] ? battleJudgeTeamId : teamIds[0];
+                const curRes = activeTid ? results[activeTid] : null;
+                const wordsA = toArray(curRes?.wordsA);
+                const wordsB = toArray(curRes?.wordsB);
+                const pairs = toArray(curRes?.matchedPairs);
+                const matchedA = new Set(pairs.map((p) => p.idxA));
+                const matchedB = new Set(pairs.map((p) => p.idxB));
+
+                return (
+                  <>
+                    <div className="text-center">
+                      <h2 className="text-xl font-black">Sędziowanie Bitwy</h2>
+                      <p className="text-xs font-bold text-amber-800">
+                        Wybierz drużynę i kliknij słowa z lewej i prawej, by spiąć lub rozpiąć pary.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5 justify-center">
+                      {teamIds.map((tid) => {
+                        const r = results[tid];
+                        const cnt = toArray(r.matchedPairs).length;
+                        const isSel = tid === activeTid;
+                        return (
                           <button
-                            onClick={() =>
-                              update(ref(db, `rooms/${roomCode}/currentTurn/battleResults/${tid}`), {
-                                adj: Math.max(-(r.score || 0), (r.adj || 0) - 1),
-                              })
-                            }
-                            className="p-1.5 rounded-lg bg-white border border-amber-950"
+                            key={tid}
+                            onClick={() => {
+                              setBattleJudgeTeamId(tid);
+                              setPickA(null);
+                              setPickB(null);
+                            }}
+                            style={{
+                              backgroundColor: isSel ? r.color : "#FFF6BF",
+                              color: isSel ? "#FFFFFF" : "#451A03",
+                            }}
+                            className="px-3 py-1.5 rounded-xl border-2 border-amber-950 font-black text-xs"
                           >
-                            <Minus className="w-4 h-4" />
+                            {r.name} ({cnt})
                           </button>
-                          <span className="w-8 text-center font-black text-lg">{total}</span>
-                          <button
-                            onClick={() =>
-                              update(ref(db, `rooms/${roomCode}/currentTurn/battleResults/${tid}`), {
-                                adj: (r.adj || 0) + 1,
-                              })
-                            }
-                            className="p-1.5 rounded-lg bg-white border border-amber-950"
-                          >
-                            <Plus className="w-4 h-4" />
-                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {curRes && (
+                      <>
+                        {pairs.length > 0 && (
+                          <div className="space-y-1.5 max-h-28 overflow-y-auto">
+                            {pairs.map((pair, idx) => (
+                              <div
+                                key={idx}
+                                className="flex items-center justify-between bg-green-200 border-2 border-green-800 px-3 py-1.5 rounded-xl text-xs font-black"
+                              >
+                                <span>
+                                  {pair.wordA} = {pair.wordB}
+                                </span>
+                                <button
+                                  onClick={() => removeBattlePair(activeTid, idx)}
+                                  className="p-1 bg-white rounded-lg border border-green-900"
+                                >
+                                  <Unlink className="w-3.5 h-3.5 text-red-600" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2 max-h-52 overflow-y-auto">
+                          <div className="space-y-1.5">
+                            <div className="text-xs font-black text-center truncate">{curRes.playerAName}</div>
+                            {wordsA.map((w, i) => (
+                              <button
+                                key={i}
+                                disabled={matchedA.has(i)}
+                                onClick={() => {
+                                  if (pickB !== null) {
+                                    toggleBattleManualLink(activeTid, i, pickB, w, wordsB[pickB]);
+                                  } else {
+                                    setPickA(pickA === i ? null : i);
+                                  }
+                                }}
+                                className={`w-full py-2 px-2 rounded-xl border-2 text-xs font-bold truncate ${
+                                  matchedA.has(i)
+                                    ? "bg-green-100 opacity-40"
+                                    : pickA === i
+                                    ? "bg-amber-400 border-amber-950"
+                                    : "bg-white border-amber-900"
+                                }`}
+                              >
+                                {w}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="text-xs font-black text-center truncate">{curRes.playerBName}</div>
+                            {wordsB.map((w, i) => (
+                              <button
+                                key={i}
+                                disabled={matchedB.has(i)}
+                                onClick={() => {
+                                  if (pickA !== null) {
+                                    toggleBattleManualLink(activeTid, pickA, i, wordsA[pickA], w);
+                                  } else {
+                                    setPickB(pickB === i ? null : i);
+                                  }
+                                }}
+                                className={`w-full py-2 px-2 rounded-xl border-2 text-xs font-bold truncate ${
+                                  matchedB.has(i)
+                                    ? "bg-green-100 opacity-40"
+                                    : pickB === i
+                                    ? "bg-amber-400 border-amber-950"
+                                    : "bg-white border-amber-900"
+                                }`}
+                              >
+                                {w}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <button
-                  onClick={applyBattleResultsAsHost}
-                  className="w-full py-3.5 rounded-2xl bg-green-400 border-[3px] border-amber-950 font-black text-lg shadow-[4px_4px_0_#78350F]"
-                >
-                  ZATWIERDŹ I PRZESUŃ (+3 POLA) →
-                </button>
+                      </>
+                    )}
+
+                    <button
+                      onClick={applyBattleResultsAsJudge}
+                      className="w-full py-3.5 rounded-2xl bg-green-400 border-[3px] border-amber-950 font-black text-base shadow-[4px_4px_0_#78350F]"
+                    >
+                      ZATWIERDŹ WYNIKI BITWY →
+                    </button>
+                  </>
+                );
+              })()
+            ) : (
+              <div className="text-center py-5 space-y-2">
+                <h2 className="text-xl font-black">Weryfikacja Bitwy Wszystkich…</h2>
+                <p className="text-sm font-bold text-amber-800">
+                  Sędzia ({playersObj[currentTurn.judgePlayerId]?.name || "Host"}) sprawdza wspólne słowa wszystkich drużyn. Patrz na TV!
+                </p>
+              </div>
+            )}
+
+            {me.isHost && (
+              <div className="pt-2 border-t border-amber-300 space-y-2 text-xs">
+                {Object.keys(playersObj).length > 1 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-amber-900">Zmień Sędziego:</span>
+                    <select
+                      value={currentTurn.judgePlayerId || ""}
+                      onChange={(e) =>
+                        update(ref(db, `rooms/${roomCode}/currentTurn`), { judgePlayerId: e.target.value })
+                      }
+                      className="bg-white border-2 border-amber-900 rounded-lg px-2 py-1 font-bold"
+                    >
+                      {Object.entries(playersObj).map(([pid, p]) => (
+                        <option key={pid} value={pid}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <button
                   onClick={returnToLobbyAsHost}
-                  className="w-full text-xs font-bold text-amber-800 underline"
+                  className="w-full text-xs font-bold text-amber-800 underline flex items-center justify-center gap-1"
                 >
-                  Wróć do Lobby
+                  <RotateCcw className="w-3.5 h-3.5" /> Wróć do Lobby
                 </button>
-              </>
-            ) : (
-              <p className="text-sm font-bold text-center text-amber-800">
-                Host zatwierdza wyniki Bitwy Wszystkich. Patrz na TV!
-              </p>
+              </div>
             )}
           </div>
         )}
@@ -4152,7 +4672,7 @@ function PhoneController({ roomCode }) {
                   onClick={nextTurnAsHost}
                   className="w-full py-4 rounded-2xl bg-amber-400 border-[3px] border-amber-950 font-black text-xl shadow-[4px_4px_0_#78350F]"
                 >
-                  {currentTurn.triggerBattleNext ? "ODPAL BITWĘ WSZYSTKICH!" : "NASTĘPNA TURA →"}
+                  NASTĘPNA TURA →
                 </button>
                 <button
                   onClick={returnToLobbyAsHost}
