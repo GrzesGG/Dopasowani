@@ -11,7 +11,7 @@ import {
   getPrevTileId,
   getDistanceToFinish,
   pickExtraTabooWords,
-  getMapById,
+  KLASYCZNA_1V1_TILES,
   CHAOS_EVENTS,
 } from "../gameData";
 import { createEmptyStats } from "./storage";
@@ -32,15 +32,52 @@ export function getAllPlayingPlayerIds(playersObj = {}, teamsObj = {}) {
     .map(([id]) => id);
 }
 
+// === STAŁY SĘDZIA (GRACZ Z NIEBIESKIEJ DRUŻYNY) ===
+// W trybie 1v1: zawsze gracz Niebieski (`blue`) zaznacza sporne słowa/zderzenia (obaj ustalają na głos).
+// W trybie drużynowym: zawsze jeden stały gracz z drużyny Niebieskiej, gdy Niebiescy akurat nie grają;
+// gdy gra drużyna Niebieska — pierwszy gracz spoza niej (fallback: Host).
+export function pickSingleJudgePlayerId(playersObj = {}, activeTeamId = null, isDuel = false) {
+  const entries = Object.entries(playersObj || {}).filter(([, p]) => !!p);
+  if (entries.length === 0) return null;
+
+  const bluePlayers = entries.filter(([, p]) => p.role !== "spectator" && p.team === "blue");
+  const hostEntry = entries.find(([, p]) => p.isHost);
+
+  if (isDuel) {
+    if (bluePlayers.length > 0) return bluePlayers[0][0];
+    return hostEntry ? hostEntry[0] : entries[0][0];
+  }
+
+  // Tryb drużynowy: priorytet dla pierwszego gracza z Niebieskich (gdy nie grają swojej rundy)
+  if (activeTeamId !== "blue" && bluePlayers.length > 0) {
+    return bluePlayers[0][0];
+  }
+
+  // Jeśli akurat grają Niebiescy (lub nie ma Niebieskich), jeden stały gracz spoza aktywnej drużyny
+  const outsidePlaying = entries.filter(
+    ([, p]) => p.role !== "spectator" && p.team !== activeTeamId
+  );
+  if (outsidePlaying.length > 0) return outsidePlaying[0][0];
+
+  const outsideAny = entries.filter(([, p]) => p.team !== activeTeamId);
+  if (outsideAny.length > 0) return outsideAny[0][0];
+
+  return hostEntry ? hostEntry[0] : entries[0][0];
+}
+
 // Balans dla drużyn 3-osobowych: limit słów o 1 mniejszy (min. 4), każde trafienie = 1 pkt.
-export function getEffectiveWordLimit(baseLimit, teamPlayerCount) {
+export function getEffectiveWordLimit(baseLimit, teamPlayerCount, isDuel = false) {
   const base = Number(baseLimit) || 5;
+  if (isDuel) return base;
   return teamPlayerCount >= 3 ? Math.max(4, base - 1) : base;
 }
 
 export function getPlayerWordLimit(room, playerId) {
   const ct = room?.currentTurn;
   if (!ct) return 5;
+  if (ct.isDuel || room?.settings?.gameMode === "duel_1v1") {
+    return ct.wordLimit || ct.baseWordLimit || 5;
+  }
   const playersObj = room?.players || {};
   const player = playersObj[playerId];
   if (!player || player.role === "spectator") return ct.wordLimit || 5;
@@ -86,6 +123,101 @@ export function getPairDisplayLabel(pair) {
     return unique.join(" = ");
   }
   return pair?.wordA === pair?.wordB ? pair?.wordA : `${pair?.wordA} = ${pair?.wordB}`;
+}
+
+// === OBLICZANIE WYNIKU POJEDYNKU 1v1 („UNIKAT”) ===
+// Zasada: wspólne słowo/synonim = 💥 ZDERZENIE (0 pkt), odrzucone/Tabu = 0 pkt, reszta = +1 pkt!
+export function computeDuelBreakdown(duelState, forbidden = [], tileType = "NORMAL", hostTeamId = "blue") {
+  const pA = duelState?.playerA || { teamId: "blue", name: "Niebieski", words: [] };
+  const pB = duelState?.playerB || { teamId: "red", name: "Czerwony", words: [] };
+  const wordsA = toArray(pA.words);
+  const wordsB = toArray(pB.words);
+  const collisions = toArray(duelState?.collisions);
+  const rejected = duelState?.rejected && typeof duelState.rejected === "object" ? duelState.rejected : {};
+  const forbList = tileType === "TABOO" ? toArray(forbidden) : [];
+
+  const collidedSets = getMatchedIndexSets(collisions, 2);
+
+  const calcPlayer = (words, pIdx) => {
+    let uniques = 0;
+    let colCount = 0;
+    let rejCount = 0;
+    let tabCount = 0;
+    const statuses = words.map((w, wIdx) => {
+      if (!w || !String(w).trim()) return "empty";
+      if (isWordForbidden(w, forbList)) {
+        tabCount += 1;
+        return "taboo";
+      }
+      if (collidedSets[pIdx]?.has(wIdx)) {
+        colCount += 1;
+        return "collision";
+      }
+      if (rejected[`${pIdx}_${wIdx}`]) {
+        rejCount += 1;
+        return "rejected";
+      }
+      uniques += 1;
+      return "unique";
+    });
+    return { uniques, colCount, rejCount, tabCount, statuses };
+  };
+
+  const statA = calcPlayer(wordsA, 0);
+  const statB = calcPlayer(wordsB, 1);
+
+  const isHostA = hostTeamId === pA.teamId;
+  const isHostB = hostTeamId === pB.teamId;
+
+  const mult = tileType === "FAST" ? 2 : 1;
+  let deltaA = statA.uniques * mult;
+  let deltaB = statB.uniques * mult;
+  let bonusNoteA = "";
+  let bonusNoteB = "";
+  let hostOutcome = "normal"; // normal | bonus | trap | vb_win | vb_fail
+
+  const applyHostSpecial = (stat, isA) => {
+    if (tileType === "SHORTCUT") {
+      if (stat.colCount === 0 && stat.uniques >= 3) {
+        if (isA) { deltaA += 2; bonusNoteA = "Skrót +2!"; }
+        else { deltaB += 2; bonusNoteB = "Skrót +2!"; }
+        hostOutcome = "bonus";
+      }
+    } else if (tileType === "TRAP") {
+      if (stat.uniques <= 1) {
+        if (isA) { deltaA = -2; bonusNoteA = "Pułapka -2!"; }
+        else { deltaB = -2; bonusNoteB = "Pułapka -2!"; }
+        hostOutcome = "trap";
+      }
+    } else if (tileType === "VA_BANQUE") {
+      if (stat.uniques >= VA_BANQUE_TARGET) {
+        if (isA) { deltaA = stat.uniques + 2; bonusNoteA = "Va Banque +2!"; }
+        else { deltaB = stat.uniques + 2; bonusNoteB = "Va Banque +2!"; }
+        hostOutcome = "vb_win";
+      } else {
+        if (isA) { deltaA = -1; bonusNoteA = "Va Banque -1!"; }
+        else { deltaB = -1; bonusNoteB = "Va Banque -1!"; }
+        hostOutcome = "vb_fail";
+      }
+    }
+  };
+
+  if (isHostA) applyHostSpecial(statA, true);
+  else if (isHostB) applyHostSpecial(statB, false);
+
+  return {
+    playerA: pA,
+    playerB: pB,
+    statA,
+    statB,
+    mult,
+    deltaA,
+    deltaB,
+    bonusNoteA,
+    bonusNoteB,
+    hostOutcome,
+    collisionsCount: collisions.length,
+  };
 }
 
 // === MINI-RANKING JASNOWIDZ ===
@@ -163,8 +295,9 @@ export function computeEndgameAwards(room) {
 
 export function canTeamUseLastChanceVaBanque(room, teamId, boardTiles = null) {
   if (!room || !teamId || room.phase !== "READY") return false;
+  if (room.settings?.gameMode === "duel_1v1") return false;
   const ct = room.currentTurn;
-  if (!ct || ct.teamId !== teamId) return false;
+  if (!ct || ct.isDuel || ct.teamId !== teamId) return false;
   if (
     ct.isWarmup ||
     ct.tileType === "BATTLE" ||
@@ -239,7 +372,6 @@ function walkForward(tiles, startId, steps, {
 
     const curTile = getTileById(tiles, cur);
 
-    // Jeśli właśnie schodzimy ze Zwrotnicy Mostu (#26) — losujemy/ustawiamy ramię mostu!
     if (curTile?.branchOnBridge && triggerTurntableSpin && !turntableEvent) {
       const dec = decideTurntableBranch(rawCount);
       activeBridge = dec.chosenMode;
@@ -249,7 +381,7 @@ function walkForward(tiles, startId, steps, {
         rawCount,
         chosenMode: dec.chosenMode,
         modeKind: dec.modeKind,
-        preSteps: [...forwardPath], // kroki aż do #26 (lub puste jeśli startowaliśmy z #26)
+        preSteps: [...forwardPath],
         postSteps: [],
         at: Date.now(),
       };
@@ -261,7 +393,6 @@ function walkForward(tiles, startId, steps, {
       break;
     }
 
-    // Aktualizacja flagi powrotu z Pętli Lochów na Bramie Mostu (#34)
     if (curTile?.entersBridgeReturn) {
       returning = true;
     } else if (curTile?.branchOnBridge && nxt === curTile.nextDungeon) {
@@ -370,15 +501,12 @@ function buildChaosOutcome(room, tiles, actorTeamId) {
     updates[`teams/${actorTeamId}/hasShield`] = true;
     summary = `${actorName} zdobywają Złotą Tarczę (chroni przed następną Zapadnią, pułapką lub odbiciem)!`;
   } else if (picked.id === "sabotage_timer") {
-    // GLOBALNY Sabotaż 20 s dla WSZYSTKICH drużyn przez pełną kolejkę!
     updates["globalEffects/sabotage20TurnsLeft"] = cycleLen;
     summary = `SABOTAŻ 20s DLA WSZYSTKICH! Każda drużyna ma teraz po 20 sekund przez pełną kolejkę (${cycleLen} tur)!`;
   } else if (picked.id === "double_taboo") {
-    // GLOBALNE 4× Tabu dla WSZYSTKICH drużyn przez pełną kolejkę!
     updates["globalEffects/doubleTabooTurnsLeft"] = cycleLen;
     summary = `KLĄTWA 4× TABU DLA WSZYSTKICH! Przez pełną kolejkę (${cycleLen} tur) każda runda ma 4 zakazane słowa!`;
   } else if (picked.id === "double_points") {
-    // GLOBALNA Podwójna Stawka ×2 dla WSZYSTKICH drużyn przez pełną kolejkę!
     updates["globalEffects/doublePointsTurnsLeft"] = cycleLen;
     summary = `PODWÓJNA STAWKA ×2 DLA WSZYSTKICH! Przez pełną kolejkę (${cycleLen} tur) każde trafienie liczy się podwójnie!`;
   } else if (picked.id === "tailwind") {
@@ -423,26 +551,39 @@ function guessBucketMatches(bucket, count) {
 export function buildStartMatchPatch(room, boardTiles, allowSolo = false) {
   const playersObj = room.players || {};
   const teamsObj = room.teams || {};
-  const activeTeamIds = Object.keys(teamsObj).filter((tid) => {
+  const isDuel = room.settings?.gameMode === "duel_1v1";
+  const effectiveTiles = isDuel ? KLASYCZNA_1V1_TILES : boardTiles;
+
+  let activeTeamIds = Object.keys(teamsObj).filter((tid) => {
     const cnt = getTeamPlayers(playersObj, tid).length;
+    if (isDuel) return cnt >= 1 && (tid === "blue" || tid === "red");
     return allowSolo ? cnt >= 1 : cnt >= 2;
   });
-  if (activeTeamIds.length === 0) return null;
+
+  if (isDuel) {
+    // Zawsze Niebieski pierwszy jako Gospodarz i Sędzia
+    activeTeamIds.sort((a, b) => (a === "blue" ? -1 : b === "blue" ? 1 : 0));
+    if (!allowSolo && activeTeamIds.length < 2) return null;
+    if (activeTeamIds.length === 0) return null;
+  } else if (activeTeamIds.length === 0) {
+    return null;
+  }
 
   const firstTeamId = activeTeamIds[0];
-  const firstTile = boardTiles[0] || { type: "START", wordLimit: 5 };
+  const firstTile = effectiveTiles[0] || { type: "START", wordLimit: 5 };
   const customPrompts = toArray(room.customPrompts);
   const { prompt, promptKind, nextUsedWordCategories, nextLastWordCategory } =
     pickSmartPrompt("NORMAL", [], [], null, customPrompts);
 
-  const activePlayerIds = getTeamPlayers(playersObj, firstTeamId).map((p) => p.id);
-  const otherPlayerIds = Object.keys(playersObj).filter(
-    (pid) => playersObj[pid]?.team !== firstTeamId
-  );
+  const allPlayingIds = getAllPlayingPlayerIds(playersObj, teamsObj);
+  const activePlayerIds = isDuel
+    ? allPlayingIds.filter((pid) => activeTeamIds.includes(playersObj[pid]?.team))
+    : getTeamPlayers(playersObj, firstTeamId).map((p) => p.id);
 
   const baseLimit = firstTile.wordLimit || 5;
-  const effectiveLimit = getEffectiveWordLimit(baseLimit, activePlayerIds.length);
-  const isWarmup = !!room.settings?.warmupRound;
+  const effectiveLimit = getEffectiveWordLimit(baseLimit, activePlayerIds.length, isDuel);
+  const isWarmup = isDuel ? false : !!room.settings?.warmupRound;
+  const judgePlayerId = pickSingleJudgePlayerId(playersObj, firstTeamId, isDuel);
 
   const resetPlayers = {};
   Object.keys(playersObj).forEach((pid) => {
@@ -464,11 +605,13 @@ export function buildStartMatchPatch(room, boardTiles, allowSolo = false) {
     resetTeams[`teams/${tid}/hasShield`] = false;
     resetTeams[`teams/${tid}/dungeonExitReady`] = false;
     resetTeams[`teams/${tid}/nextTurnSabotage`] = null;
+    resetTeams[`teams/${tid}/totalUniques`] = 0;
   });
 
   return {
     ...resetPlayers,
     ...resetTeams,
+    boardTiles: effectiveTiles,
     phase: "READY",
     paused: false,
     pausedRemainingMs: null,
@@ -480,12 +623,19 @@ export function buildStartMatchPatch(room, boardTiles, allowSolo = false) {
     lastTrapdoorEvent: null,
     lastTurntableEvent: null,
     lastMovePath: null,
+    lastMovePathsByTeam: null,
+    lastMoveBouncesByTeam: null,
     turnOrder: activeTeamIds,
     turnIndex: 0,
     usedPromptIds: [prompt.id],
     usedWordCategories: nextUsedWordCategories,
     lastWordCategory: nextLastWordCategory,
-    stats: createEmptyStats(),
+    stats: {
+      ...createEmptyStats(),
+      totalCollisions: 0,
+      totalRejected: 0,
+    },
+    seriesWins: room.seriesWins || {},
     lastMoveText: "",
     lastMoveCommentary: "",
     lastMoveType: "normal",
@@ -495,9 +645,11 @@ export function buildStartMatchPatch(room, boardTiles, allowSolo = false) {
     winnerTeamId: null,
     pendingWinnerTeamId: null,
     currentTurn: {
+      isDuel,
+      hostTeamId: firstTeamId,
       teamId: firstTeamId,
       activePlayerIds,
-      judgePlayerId: otherPlayerIds[0] || activePlayerIds[0],
+      judgePlayerId,
       tileType: "NORMAL",
       baseWordLimit: baseLimit,
       wordLimit: effectiveLimit,
@@ -514,6 +666,7 @@ export function buildStartMatchPatch(room, boardTiles, allowSolo = false) {
       endsAt: null,
       countdownEndsAt: null,
       matchedPairs: [],
+      duelState: null,
       battleResults: null,
       activeBattleTeamId: null,
       guesses: {},
@@ -524,13 +677,44 @@ export function buildStartMatchPatch(room, boardTiles, allowSolo = false) {
 
 export function buildFinishInputPatch(room) {
   const playersObj = room.players || {};
-  const activeIds = toArray(room.currentTurn?.activePlayerIds);
-  const wordLimit = room.currentTurn?.wordLimit || 5;
-  const forbidden =
-    room.currentTurn?.tileType === "TABOO"
-      ? toArray(room.currentTurn?.prompt?.forbidden)
-      : [];
+  const currentTurn = room.currentTurn || {};
+  const isDuel = !!currentTurn.isDuel || room.settings?.gameMode === "duel_1v1" || room.phase === "DUEL_INPUT";
+  const wordLimit = currentTurn.wordLimit || 5;
+  const forbidden = currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
 
+  if (isDuel) {
+    const blueP = getTeamPlayers(playersObj, "blue")[0] || null;
+    const redP = getTeamPlayers(playersObj, "red")[0] || null;
+
+    const pA = blueP
+      ? { id: blueP.id, teamId: "blue", name: blueP.name, avatarId: blueP.avatarId || "fox", words: toArray(blueP.words) }
+      : { id: "bot_blue", teamId: "blue", name: "Niebieski (Bot)", avatarId: "robot", words: buildSoloMockWords(toArray(redP?.words), wordLimit) };
+
+    const pB = redP
+      ? { id: redP.id, teamId: "red", name: redP.name, avatarId: redP.avatarId || "lion", words: toArray(redP.words) }
+      : { id: "bot_red", teamId: "red", name: "Czerwony (Bot)", avatarId: "robot", words: buildSoloMockWords(pA.words, wordLimit) };
+
+    const collisions = autoMatchTeamLists([pA.words, pB.words], forbidden);
+    const judgeId = pickSingleJudgePlayerId(playersObj, currentTurn.teamId, true);
+
+    return {
+      pairsCount: collisions.length,
+      patch: {
+        phase: "DUEL_JUDGE",
+        paused: false,
+        pausedRemainingMs: null,
+        "currentTurn/judgePlayerId": judgeId,
+        "currentTurn/duelState": {
+          playerA: pA,
+          playerB: pB,
+          collisions,
+          rejected: {},
+        },
+      },
+    };
+  }
+
+  const activeIds = toArray(currentTurn.activePlayerIds);
   let listsByPlayer = [];
   let soloMockWordsB = null;
 
@@ -543,6 +727,7 @@ export function buildFinishInputPatch(room) {
   }
 
   const pairs = autoMatchTeamLists(listsByPlayer, forbidden);
+  const judgeId = pickSingleJudgePlayerId(playersObj, currentTurn.teamId, false);
 
   return {
     pairsCount: pairs.length,
@@ -550,9 +735,206 @@ export function buildFinishInputPatch(room) {
       phase: "JUDGE",
       paused: false,
       pausedRemainingMs: null,
+      "currentTurn/judgePlayerId": judgeId,
       "currentTurn/matchedPairs": pairs,
       "currentTurn/soloMockWordsB": soloMockWordsB,
     },
+  };
+}
+
+export function buildApproveDuelPatch(room, boardTiles) {
+  const currentTurn = room.currentTurn;
+  if (!room || !currentTurn || !currentTurn.duelState) return null;
+
+  const tiles = boardTiles && boardTiles.length > 1 ? boardTiles : KLASYCZNA_1V1_TILES;
+  const finishId = getFinishTileId(tiles);
+  const teamsObj = room.teams || {};
+  const playersObj = room.players || {};
+  const forbidden = currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
+  const hostTeamId = currentTurn.hostTeamId || currentTurn.teamId || "blue";
+
+  const bd = computeDuelBreakdown(currentTurn.duelState, forbidden, currentTurn.tileType, hostTeamId);
+  const { playerA, playerB, statA, statB, deltaA, deltaB, bonusNoteA, bonusNoteB, hostOutcome, collisionsCount } = bd;
+
+  const updates = {};
+  const pathsByTeam = {};
+  const bouncesByTeam = {};
+
+  const applyForPlayer = (p, stat, delta, bonusNote) => {
+    const tid = p.teamId;
+    if (!teamsObj[tid]) return { finalPos: 0, reached: false, overshoot: 0, oldPos: 0, name: p.name };
+    const oldPos = Number(teamsObj[tid]?.position || 0);
+    const name = getTeamDisplayName(tid, teamsObj[tid], playersObj);
+
+    if (p.id && playersObj[p.id]) {
+      updates[`players/${p.id}/totalWordsSubmitted`] =
+        Number(playersObj[p.id].totalWordsSubmitted || 0) + toArray(p.words).length;
+      updates[`players/${p.id}/roundsTyped`] = Number(playersObj[p.id].roundsTyped || 0) + 1;
+    }
+    updates[`teams/${tid}/totalUniques`] = Number(teamsObj[tid]?.totalUniques || 0) + stat.uniques;
+
+    let finalPos = oldPos;
+    let reached = false;
+    let overshoot = 0;
+
+    if (delta < 0) {
+      const bRes = walkBackward(tiles, oldPos, Math.abs(delta));
+      finalPos = bRes.finalId;
+      pathsByTeam[tid] = bRes.path;
+    } else if (delta > 0) {
+      const fRes = walkForward(tiles, oldPos, delta, {
+        rawCount: stat.uniques,
+        triggerTurntableSpin: false,
+      });
+      finalPos = fRes.finalId;
+      reached = fRes.reachedFinish;
+      overshoot = fRes.overshoot;
+      if (overshoot > 0) {
+        bouncesByTeam[tid] = {
+          forwardPath: fRes.forwardPath,
+          bouncePath: fRes.bouncePath,
+          at: Date.now(),
+        };
+      } else {
+        pathsByTeam[tid] = fRes.forwardPath;
+      }
+    }
+
+    updates[`teams/${tid}/position`] = finalPos;
+    return { tid, name, oldPos, finalPos, reached, overshoot, uniques: stat.uniques, delta, bonusNote };
+  };
+
+  const resA = applyForPlayer(playerA, statA, deltaA, bonusNoteA);
+  const resB = applyForPlayer(playerB, statB, deltaB, bonusNoteB);
+
+  const prevStats = room.stats || createEmptyStats();
+  const promptLabel = currentTurn.prompt?.label || currentTurn.prompt?.text || "";
+  const bestPrev = prevStats.bestRoundScore || { teamName: "", points: 0, promptLabel: "" };
+  const topRound = resA.delta >= resB.delta ? resA : resB;
+  const nextStats = {
+    ...prevStats,
+    roundsPlayed: (prevStats.roundsPlayed || 0) + 1,
+    totalMatches: (prevStats.totalMatches || 0) + statA.uniques + statB.uniques,
+    totalCollisions: Number(prevStats.totalCollisions || 0) + collisionsCount,
+    totalRejected: Number(prevStats.totalRejected || 0) + statA.rejCount + statB.rejCount,
+    bestRoundScore:
+      topRound.delta > (bestPrev.points || 0)
+        ? { teamName: topRound.name, points: topRound.delta, promptLabel }
+        : bestPrev,
+  };
+
+  const fmtMove = (r) => {
+    const sign = r.delta >= 0 ? `+${r.delta}` : `${r.delta}`;
+    const note = r.bonusNote ? ` (${r.bonusNote})` : "";
+    const ov = r.overshoot > 0 ? ` · odbicie o ${r.overshoot}` : "";
+    return `${r.name}: ${sign}${note}${ov}`;
+  };
+
+  let msg = `${fmtMove(resA)} · ${fmtMove(resB)}`;
+  if (collisionsCount > 0) msg += ` · 💥 Zderzenia: ${collisionsCount}`;
+
+  let banner = null;
+  let moveType = "duel_win";
+  let pendingWinnerTeamId = null;
+  const nextSeries = { ...(room.seriesWins || {}) };
+
+  const bothReached = resA.reached && resB.reached;
+  if (bothReached) {
+    const totA = Number(teamsObj[playerA.teamId]?.totalUniques || 0) + statA.uniques;
+    const totB = Number(teamsObj[playerB.teamId]?.totalUniques || 0) + statB.uniques;
+    if (statA.uniques !== statB.uniques) {
+      pendingWinnerTeamId = statA.uniques > statB.uniques ? playerA.teamId : playerB.teamId;
+    } else if (totA !== totB) {
+      pendingWinnerTeamId = totA > totB ? playerA.teamId : playerB.teamId;
+    } else {
+      // Pełny remis na mecie -> dogrywka z pola #25!
+      const retryPos = Math.max(0, finishId - 2);
+      updates[`teams/${playerA.teamId}/position`] = retryPos;
+      updates[`teams/${playerB.teamId}/position`] = retryPos;
+      pathsByTeam[playerA.teamId] = [finishId, retryPos];
+      pathsByTeam[playerB.teamId] = [finishId, retryPos];
+      moveType = "duel_tie";
+      msg = `REMIS NA MECIE! Obaj cofają się na #${retryPos} — dogrywka!`;
+      banner = {
+        kind: "battle",
+        title: "⚖️ REMIS NA MECIE!",
+        subtitle: `Obaj na Koronie — szybka dogrywka z pola #${retryPos}!`,
+        at: Date.now(),
+      };
+    }
+  } else if (resA.reached) {
+    pendingWinnerTeamId = playerA.teamId;
+  } else if (resB.reached) {
+    pendingWinnerTeamId = playerB.teamId;
+  }
+
+  if (pendingWinnerTeamId) {
+    nextSeries[pendingWinnerTeamId] = Number(nextSeries[pendingWinnerTeamId] || 0) + 1;
+    const wName = getTeamDisplayName(pendingWinnerTeamId, teamsObj[pendingWinnerTeamId], playersObj);
+    msg = `👑 ${wName} zdobywają Metę! (${fmtMove(resA)} · ${fmtMove(resB)})`;
+    banner = {
+      kind: "telepathy",
+      title: "👑 MAMY ZWYCIĘZCĘ 1v1!",
+      subtitle: `${wName} wygrywają pojedynek! Seria: ${nextSeries.blue || 0} : ${nextSeries.red || 0}`,
+      at: Date.now(),
+    };
+    moveType = "win";
+  } else if (!banner) {
+    if (hostOutcome === "trap" || hostOutcome === "vb_fail") {
+      moveType = "trap";
+      banner = {
+        kind: "trap",
+        title: hostOutcome === "trap" ? "CZARNA DZIURA! -2" : "VA BANQUE PUDŁO! -1",
+        subtitle: msg,
+        at: Date.now(),
+      };
+    } else if (hostOutcome === "bonus" || hostOutcome === "vb_win") {
+      moveType = "shortcut";
+      banner = {
+        kind: "vabanque_win",
+        title: hostOutcome === "bonus" ? "SKRÓT UNIKATU! +2" : "VA BANQUE WYGRANE! +2",
+        subtitle: msg,
+        at: Date.now(),
+      };
+    } else if (collisionsCount >= 2) {
+      moveType = "duel_collision";
+      banner = {
+        kind: "trap",
+        title: `💥 ${collisionsCount}× ZDERZENIE!`,
+        subtitle: msg,
+        at: Date.now(),
+      };
+    } else {
+      banner = {
+        kind: "telepathy",
+        title: `${resA.name} ${resA.delta >= 0 ? "+" : ""}${resA.delta} · ${resB.name} ${resB.delta >= 0 ? "+" : ""}${resB.delta}`,
+        subtitle: collisionsCount > 0 ? `Zderzenia: ${collisionsCount}` : "Zero zderzeń — czyste unikaty!",
+        at: Date.now(),
+      };
+    }
+  }
+
+  return {
+    ...updates,
+    stats: nextStats,
+    seriesWins: nextSeries,
+    phase: "MOVE",
+    paused: false,
+    pausedRemainingMs: null,
+    winnerTeamId: null,
+    pendingWinnerTeamId,
+    lastMoveText: msg,
+    lastMoveCommentary: getRoundCommentary({ count: Math.max(statA.uniques, statB.uniques), moveType, seed: (prevStats.roundsPlayed || 0) + collisionsCount }),
+    lastMoveType: moveType === "trap" ? "trap" : moveType === "shortcut" ? "shortcut" : "normal",
+    lastMovePoints: topRound.delta,
+    lastMovePath: null,
+    lastMoveBounce: null,
+    lastMovePathsByTeam: { ...pathsByTeam, _at: Date.now() },
+    lastMoveBouncesByTeam: Object.keys(bouncesByTeam).length > 0 ? { ...bouncesByTeam, _at: Date.now() } : null,
+    lastMoveBanner: banner,
+    lastChaosEvent: null,
+    lastTrapdoorEvent: null,
+    lastTurntableEvent: null,
   };
 }
 
@@ -704,7 +1086,6 @@ export function buildApproveJudgePatch(room, boardTiles) {
   const vaTarget = Number(currentTurn.vaBanqueTarget) || VA_BANQUE_TARGET;
   const isStairsGate = tileType === "STAIRS_GATE";
 
-  // Mnożnik ×2 działa na polu Szybka Piłka ALBO podczas globalnej Podwójnej Stawki ×2!
   const hasDoublePoints = !isVaBanque && (tileType === "FAST" || !!currentTurn.globalDoublePoints);
   const mult = hasDoublePoints ? 2 : 1;
 
@@ -723,7 +1104,6 @@ export function buildApproveJudgePatch(room, boardTiles) {
   let newReturning = !!team.dungeonExitReady;
   let reachedFinish = false;
 
-  // === SPECJALNE POLE #40: BRAMA SCHODÓW (min. 5 trafień z 8 słów -> wbiegasz schodami na #49!) ===
   if (isStairsGate && rawCount >= STAIRS_GATE_TARGET) {
     const exitId = startTile?.stairsExitTo ?? 49;
     newPos = exitId;
@@ -858,7 +1238,7 @@ export function buildApproveJudgePatch(room, boardTiles) {
               ? `🧭 ZWROTNICA (${rawCount} trafienie): Most kieruje ${teamName} prosto w PĘTLĘ LOCHÓW!`
               : `🧭 ZWROTNICA 50/50: Pech! Most kieruje ${teamName} w PĘTLĘ LOCHÓW!`;
         }
-        banner = null; // Na TV wchodzi dedykowana Ruletka Zwrotnicy!
+        banner = null;
       }
 
       if (fRes.overshoot > 0) {
@@ -898,7 +1278,6 @@ export function buildApproveJudgePatch(room, boardTiles) {
       }
     }
 
-    // Sprawdź pole REVERSE (←) po ruchu do przodu
     let landedTile = getTileById(boardTiles, newPos);
     if (!isBackAction && !lastMoveBounce && steps > 0 && newPos !== oldPos && landedTile?.type === "REVERSE") {
       if (hasShield) {
@@ -937,7 +1316,6 @@ export function buildApproveJudgePatch(room, boardTiles) {
     }
   }
 
-  // === ZAPADNIA LOCHÓW (▼): NATYCHMIASTOWY ZJAZD ZJEŻDŻALNIĄ NA POLE #2 (Z PRZODU LUB Z TYŁU!) ===
   let finalTile = getTileById(boardTiles, newPos);
   if (!reachedFinish && newPos !== oldPos && finalTile?.type === "TRAPDOOR") {
     if (hasShield) {
@@ -996,7 +1374,6 @@ export function buildApproveJudgePatch(room, boardTiles) {
     ? { active: !!room.finalRound.active, candidates: [...toArray(room.finalRound.candidates)] }
     : null;
 
-  // ZASADA METY: dokładna liczba punktów + RÓWNA LICZBA TUR
   if (reachedFinish) {
     const candidate = { teamId: tid, teamName, score: rawCount, steps: reportedPoints, at: Date.now() };
     const existingCandidates = nextFinalRound?.candidates || [];
@@ -1005,11 +1382,14 @@ export function buildApproveJudgePatch(room, boardTiles) {
     if (isLastInCycle || order.length <= 1) {
       const winnerId = pickWinnerFromFinalCandidates(updatedCandidates) || tid;
       const winnerName = getTeamDisplayName(winnerId, room.teams?.[winnerId], playersObj);
+      const nextSeries = { ...(room.seriesWins || {}) };
+      nextSeries[winnerId] = Number(nextSeries[winnerId] || 0) + 1;
       return {
         ...extraUpdates,
         [`teams/${tid}/position`]: finishId,
         [`teams/${tid}/dungeonExitReady`]: false,
         stats: nextStats,
+        seriesWins: nextSeries,
         finalRound: { active: false, candidates: updatedCandidates },
         phase: "MOVE",
         paused: false,
@@ -1065,7 +1445,6 @@ export function buildApproveJudgePatch(room, boardTiles) {
   extraUpdates[`teams/${tid}/position`] = newPos;
   extraUpdates[`teams/${tid}/dungeonExitReady`] = !!newReturning;
 
-  // Efekty pól specjalnych po zatrzymaniu (Skrzynia Chaosu, Brama Schodów, Zwrotnica, Bitwa)
   if (!lastTrapdoorEvent && newPos !== oldPos) {
     if (finalTile?.type === "CHAOS") {
       const chaosRoomSnap = {
@@ -1113,9 +1492,12 @@ export function buildApproveJudgePatch(room, boardTiles) {
   if (nextFinalRound?.active && isLastInCycle && nextFinalRound.candidates.length > 0) {
     const winnerId = pickWinnerFromFinalCandidates(nextFinalRound.candidates);
     const winnerName = getTeamDisplayName(winnerId, room.teams?.[winnerId], playersObj);
+    const nextSeries = { ...(room.seriesWins || {}) };
+    nextSeries[winnerId] = Number(nextSeries[winnerId] || 0) + 1;
     return {
       ...extraUpdates,
       stats: nextStats,
+      seriesWins: nextSeries,
       finalRound: { active: false, candidates: nextFinalRound.candidates },
       phase: "MOVE",
       paused: false,
@@ -1212,7 +1594,6 @@ export function buildApplyBattleResultsPatch(room, boardTiles) {
     let newPos = fRes.finalId;
     let newRet = fRes.finalReturning;
 
-    // Jeśli drużyna wylądowała na Zapadni podczas Bitwy i nie ma tarczy -> spada na #2!
     const landed = getTileById(boardTiles, newPos);
     if (!fRes.reachedFinish && landed?.type === "TRAPDOOR") {
       if (teamsObj[tid]?.hasShield) {
@@ -1246,8 +1627,11 @@ export function buildApplyBattleResultsPatch(room, boardTiles) {
   if (finishers.length > 0) {
     const winnerId = pickWinnerFromFinalCandidates(finishers);
     const winnerName = getTeamDisplayName(winnerId, teamsObj[winnerId], playersObj);
+    const nextSeries = { ...(room.seriesWins || {}) };
+    nextSeries[winnerId] = Number(nextSeries[winnerId] || 0) + 1;
     return {
       ...updates,
+      seriesWins: nextSeries,
       finalRound: { active: false, candidates: finishers },
       phase: "MOVE",
       paused: false,
@@ -1318,6 +1702,8 @@ export function buildNextTurnPatch(room, boardTiles) {
   }
   const playersObj = room.players || {};
   const teamsObj = room.teams || {};
+  const isDuel = room.settings?.gameMode === "duel_1v1" || !!room.currentTurn?.isDuel;
+  const effectiveTiles = isDuel ? KLASYCZNA_1V1_TILES : boardTiles;
   const order =
     toArray(room.turnOrder).length > 0 ? toArray(room.turnOrder) : Object.keys(teamsObj);
   if (order.length === 0) return null;
@@ -1338,9 +1724,67 @@ export function buildNextTurnPatch(room, boardTiles) {
   const nextIdx = wasWarmup ? 0 : ((room.turnIndex || 0) + 1) % order.length;
   const nextTeamId = order[nextIdx];
   const pos = teamsObj[nextTeamId]?.position || 0;
-  const tile = getTileById(boardTiles, pos);
+  const tile = getTileById(effectiveTiles, pos);
 
-  // === GLOBALNE EFEKTY CHAOSU (dla WSZYSTKICH drużyn przez pełną kolejkę!) ===
+  if (isDuel) {
+    const effectiveType =
+      tile.type === "START" || tile.type === "FINISH" ? "NORMAL" : tile.type;
+    const { prompt, promptKind, nextUsedWordCategories, nextLastWordCategory } =
+      pickSmartPrompt(effectiveType, usedIds, usedWordCategories, lastWordCategory, customPrompts);
+    const activeIds = getAllPlayingPlayerIds(playersObj, teamsObj);
+    const judgeId = pickSingleJudgePlayerId(playersObj, nextTeamId, true);
+    const baseLimit = tile.wordLimit || (effectiveType === "FAST" ? 4 : 5);
+
+    return {
+      ...playerResets,
+      phase: "READY",
+      paused: false,
+      pausedRemainingMs: null,
+      turnIndex: nextIdx,
+      usedPromptIds: [...usedIds, prompt.id],
+      usedWordCategories: nextUsedWordCategories,
+      lastWordCategory: nextLastWordCategory,
+      lastMovePath: null,
+      lastMovePathsByTeam: null,
+      lastMoveBouncesByTeam: null,
+      lastMoveBounce: null,
+      lastMoveBanner: null,
+      lastChaosEvent: null,
+      lastTrapdoorEvent: null,
+      lastTurntableEvent: null,
+      currentTurn: {
+        isDuel: true,
+        hostTeamId: nextTeamId,
+        teamId: nextTeamId,
+        activePlayerIds: activeIds,
+        judgePlayerId: judgeId,
+        tileType: effectiveType,
+        baseWordLimit: baseLimit,
+        wordLimit: baseLimit,
+        isWarmup: false,
+        roundTimeOverride: null,
+        doubleTaboo: false,
+        globalDoublePoints: false,
+        vaBanqueActive: effectiveType === "VA_BANQUE",
+        vaBanqueLastChance: false,
+        vaBanqueTarget: effectiveType === "VA_BANQUE" ? VA_BANQUE_TARGET : null,
+        stairsGateTarget: null,
+        tileId: pos,
+        prompt,
+        promptKind,
+        endsAt: null,
+        countdownEndsAt: null,
+        matchedPairs: [],
+        duelState: null,
+        battleResults: null,
+        activeBattleTeamId: null,
+        guesses: {},
+        antiCheatAlert: null,
+      },
+    };
+  }
+
+  // === TRYB DRUŻYNOWY ===
   const ge = room.globalEffects || {};
   const sabLeft = Number(ge.sabotage20TurnsLeft || 0);
   const tabooLeft = Number(ge.doubleTabooTurnsLeft || 0);
@@ -1365,7 +1809,6 @@ export function buildNextTurnPatch(room, boardTiles) {
       ? "NORMAL"
       : tile.type;
 
-  // Klątwa 4× Tabu z Chaosu działa na wszystkie normalne rundy (nie psuje Bitwy ani Bramy Schodów)
   if (extraTaboo && effectiveType !== "BATTLE" && effectiveType !== "STAIRS_GATE") {
     effectiveType = "TABOO";
   }
@@ -1393,19 +1836,7 @@ export function buildNextTurnPatch(room, boardTiles) {
   const allPlayingIds = getAllPlayingPlayerIds(playersObj, teamsObj);
   const teamPlayerIds = getTeamPlayers(playersObj, nextTeamId).map((p) => p.id);
   const activeIds = isBattleTurn ? allPlayingIds : teamPlayerIds;
-  const otherIds = Object.keys(playersObj).filter(
-    (pid) => playersObj[pid]?.team !== nextTeamId
-  );
-  const hostId = Object.keys(playersObj).find((pid) => playersObj[pid]?.isHost) || activeIds[0];
-
-  const clairvoyantLeader = getClairvoyantLeader(playersObj);
-  const vipJudgeId =
-    !isBattleTurn &&
-    clairvoyantLeader &&
-    playersObj[clairvoyantLeader.id] &&
-    playersObj[clairvoyantLeader.id].team !== nextTeamId
-      ? clairvoyantLeader.id
-      : null;
+  const judgeId = pickSingleJudgePlayerId(playersObj, isBattleTurn ? null : nextTeamId, false);
 
   const baseLimit = isStairsGateTile ? 8 : tile.wordLimit || (isBattleTurn ? 6 : 5);
   const wordLimit = isBattleTurn
@@ -1423,15 +1854,19 @@ export function buildNextTurnPatch(room, boardTiles) {
     usedWordCategories: nextUsedWordCategories,
     lastWordCategory: nextLastWordCategory,
     lastMovePath: null,
+    lastMovePathsByTeam: null,
+    lastMoveBouncesByTeam: null,
     lastMoveBounce: null,
     lastMoveBanner: null,
     lastChaosEvent: null,
     lastTrapdoorEvent: null,
     lastTurntableEvent: null,
     currentTurn: {
+      isDuel: false,
+      hostTeamId: nextTeamId,
       teamId: nextTeamId,
       activePlayerIds: activeIds,
-      judgePlayerId: isBattleTurn ? hostId : vipJudgeId || otherIds[0] || activeIds[0],
+      judgePlayerId: judgeId,
       tileType: effectiveType,
       baseWordLimit: baseLimit,
       wordLimit,
@@ -1449,6 +1884,7 @@ export function buildNextTurnPatch(room, boardTiles) {
       endsAt: null,
       countdownEndsAt: null,
       matchedPairs: [],
+      duelState: null,
       battleResults: null,
       activeBattleTeamId: null,
       guesses: {},
@@ -1477,6 +1913,7 @@ export function buildReturnToLobbyPatch(room) {
     resets[`teams/${tid}/hasShield`] = false;
     resets[`teams/${tid}/dungeonExitReady`] = false;
     resets[`teams/${tid}/nextTurnSabotage`] = null;
+    resets[`teams/${tid}/totalUniques`] = 0;
   });
   return {
     ...resets,
@@ -1498,6 +1935,8 @@ export function buildReturnToLobbyPatch(room) {
     lastTrapdoorEvent: null,
     lastTurntableEvent: null,
     lastMovePath: null,
+    lastMovePathsByTeam: null,
+    lastMoveBouncesByTeam: null,
     lastMoveBounce: null,
     lastMoveBanner: null,
     lastMoveText: "",
@@ -1507,7 +1946,7 @@ export function buildReturnToLobbyPatch(room) {
 
 export function buildPauseTogglePatch(room) {
   if (!room) return null;
-  const isTimed = room.phase === "INPUT" || room.phase === "ALL_BATTLE";
+  const isTimed = room.phase === "INPUT" || room.phase === "ALL_BATTLE" || room.phase === "DUEL_INPUT";
   if (!isTimed) return null;
 
   if (!room.paused) {

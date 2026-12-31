@@ -5,7 +5,7 @@ import { Crown, Trophy, RotateCcw, LogOut, WifiOff, Eye, Flame, Share2, Download
 import { db, auth } from "../../firebase";
 import {
   TEAMS_META,
-  TILE_INFO,
+  getTileInfo,
   getMapById,
   loadSavedTilesForMap,
   toArray,
@@ -13,6 +13,7 @@ import {
   isWordForbidden,
   getAvatarEmoji,
   getTeamDisplayName,
+  KLASYCZNA_1V1_TILES,
 } from "../../gameData";
 import {
   safeStorageGet,
@@ -29,6 +30,7 @@ import { vibrate } from "../../utils/sound";
 import {
   buildStartMatchPatch,
   buildApproveJudgePatch,
+  buildApproveDuelPatch,
   buildApplyBattleResultsPatch,
   buildNextTurnPatch,
   buildReturnToLobbyPatch,
@@ -156,8 +158,16 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
     };
   }, [roomCode, retryTick]);
 
-  const fallbackTiles = getMapById(room?.settings?.selectedMapId || "klasyczna").defaultTiles;
-  const boardTiles = toArray(room?.boardTiles).length > 1 ? toArray(room.boardTiles) : fallbackTiles;
+  const isDuel = room?.settings?.gameMode === "duel_1v1" || !!room?.currentTurn?.isDuel;
+  const seriesWins = room?.seriesWins || {};
+  const fallbackTiles = isDuel
+    ? KLASYCZNA_1V1_TILES
+    : getMapById(room?.settings?.selectedMapId || "klasyczna").defaultTiles;
+  const boardTiles = isDuel
+    ? KLASYCZNA_1V1_TILES
+    : toArray(room?.boardTiles).length > 1
+    ? toArray(room.boardTiles)
+    : fallbackTiles;
   const playersObj = room?.players || {};
   const me = playerId ? playersObj[playerId] : null;
   const isSpectator = me?.role === "spectator";
@@ -167,18 +177,24 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
     currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
   const isActivePlayer =
     !isSpectator &&
-    (room?.phase === "ALL_BATTLE" || toArray(currentTurn.activePlayerIds).includes(playerId));
+    (room?.phase === "ALL_BATTLE" ||
+      room?.phase === "DUEL_INPUT" ||
+      toArray(currentTurn.activePlayerIds).includes(playerId));
   const isJudge =
     currentTurn.judgePlayerId === playerId || (me?.isHost && !playersObj[currentTurn.judgePlayerId]);
 
   const isInputScreen =
-    !!me && isActivePlayer && (room?.phase === "INPUT" || room?.phase === "ALL_BATTLE");
+    !!me &&
+    isActivePlayer &&
+    (room?.phase === "INPUT" || room?.phase === "ALL_BATTLE" || room?.phase === "DUEL_INPUT");
   const isActiveMatchPhase =
     !!me &&
     !isSpectator &&
     (room?.phase === "INPUT" ||
       room?.phase === "ALL_BATTLE" ||
+      room?.phase === "DUEL_INPUT" ||
       room?.phase === "JUDGE" ||
+      room?.phase === "DUEL_JUDGE" ||
       room?.phase === "BATTLE_RESULT");
 
   const vp = useVisualViewport(isInputScreen);
@@ -308,7 +324,7 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
 
   useEffect(() => {
     const endsAt = room?.currentTurn?.endsAt;
-    if ((room?.phase !== "INPUT" && room?.phase !== "ALL_BATTLE") || !endsAt) return;
+    if ((room?.phase !== "INPUT" && room?.phase !== "ALL_BATTLE" && room?.phase !== "DUEL_INPUT") || !endsAt) return;
     if (room?.paused) {
       setSecondsLeft(Math.max(0, Math.ceil((room.pausedRemainingMs || 0) / 1000)));
       return;
@@ -332,7 +348,7 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
     }
 
     const markAway = () => {
-      if (phaseRef.current !== "INPUT" && phaseRef.current !== "ALL_BATTLE") return;
+      if (phaseRef.current !== "INPUT" && phaseRef.current !== "ALL_BATTLE" && phaseRef.current !== "DUEL_INPUT") return;
       if (activeLeaveRef.current) return;
       const since = Date.now();
       const id = `${playerId}_${since}`;
@@ -404,11 +420,16 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
     e.preventDefault();
     if (!nick.trim() || !room) return;
     const existingPlayers = Object.values(room.players || {});
+    const maxSlots = isDuel ? 1 : 3;
     const teamCount = existingPlayers.filter(
       (p) => p && p.role !== "spectator" && p.team === selectedTeam
     ).length;
-    if (teamCount >= 3) {
-      alert("Ta drużyna ma już komplet 3 graczy! Wybierz inny kolor albo wejdź jako Widz.");
+    if (teamCount >= maxSlots) {
+      alert(
+        isDuel
+          ? "To miejsce jest już zajęte! W trybie 1v1 wybierz drugi wolny kolor (Niebieski lub Czerwony)."
+          : "Ta drużyna ma już komplet 3 graczy! Wybierz inny kolor albo wejdź jako Widz."
+      );
       return;
     }
     vibrate(18);
@@ -564,6 +585,91 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
   }
 
 
+  function changeGameModeAsHost(nextMode) {
+    if (!me?.isHost && !isRealAdmin) return;
+    if (nextMode !== "teams" && nextMode !== "duel_1v1") return;
+    vibrate(16);
+    const nextTiles =
+      nextMode === "duel_1v1"
+        ? KLASYCZNA_1V1_TILES
+        : loadSavedTilesForMap(room?.settings?.selectedMapId || "klasyczna");
+    const patch = {
+      "settings/gameMode": nextMode,
+      boardTiles: nextTiles,
+      seriesWins: {},
+    };
+    if (nextMode === "duel_1v1") {
+      // W 1v1 zresetuj nadmiarowych graczy w drużynie lub przenieś drugiego gracza na czerwony, jeśli obaj byli w niebieskim!
+      const playingEntries = Object.entries(playersObj).filter(([, p]) => p && p.role !== "spectator");
+      if (playingEntries.length === 2 && playingEntries[0][1].team === playingEntries[1][1].team) {
+        const secondPid = playingEntries[1][0];
+        const targetTeam = playingEntries[0][1].team === "blue" ? "red" : "blue";
+        const meta = TEAMS_META.find((t) => t.id === targetTeam) || TEAMS_META[1];
+        patch[`players/${secondPid}/team`] = targetTeam;
+        patch[`teams/${targetTeam}`] = {
+          name: meta.name,
+          customName: "",
+          color: meta.hex,
+          pawnId: meta.defaultPawnId || "odkrywca",
+          position: 0,
+        };
+      }
+      patch["settings/selectedMapId"] = "klasyczna";
+      patch["settings/selectedMap"] = "Klasyczna 1v1";
+    }
+    update(ref(db, `rooms/${roomCode}`), patch).catch(() => {});
+  }
+
+  function resetSeriesAsHost() {
+    if (!me?.isHost && !isRealAdmin) return;
+    vibrate(14);
+    update(ref(db, `rooms/${roomCode}`), { seriesWins: {} }).catch(() => {});
+  }
+
+  function toggleDuelReject(pIdx, wIdx) {
+    const key = `${pIdx}_${wIdx}`;
+    const curRej = currentTurn.duelState?.rejected?.[key];
+    update(ref(db, `rooms/${roomCode}/currentTurn/duelState/rejected`), {
+      [key]: curRej ? null : true,
+    }).catch(() => {});
+  }
+
+  function linkDuelCollision(a, b) {
+    const curCols = [...toArray(currentTurn.duelState?.collisions)];
+    const filtered = curCols.filter((p) => {
+      const mem = toArray(p.members);
+      return !mem.some(
+        (m) => (m.pIdx === a.pIdx && m.wIdx === a.wIdx) || (m.pIdx === b.pIdx && m.wIdx === b.wIdx)
+      );
+    });
+    const sorted = [a, b].sort((x, y) => x.pIdx - y.pIdx);
+    filtered.push({
+      id: `dcol_${sorted[0].wIdx}_${sorted[1].wIdx}_${Date.now()}`,
+      wordA: sorted[0].word,
+      wordB: sorted[1].word,
+      label:
+        sorted[0].word === sorted[1].word
+          ? sorted[0].word
+          : `${sorted[0].word} = ${sorted[1].word}`,
+      members: sorted,
+      auto: false,
+    });
+    update(ref(db, `rooms/${roomCode}/currentTurn/duelState`), { collisions: filtered }).catch(() => {});
+  }
+
+  function removeDuelCollision(index) {
+    const curCols = [...toArray(currentTurn.duelState?.collisions)];
+    curCols.splice(index, 1);
+    update(ref(db, `rooms/${roomCode}/currentTurn/duelState`), { collisions: curCols }).catch(() => {});
+  }
+
+  function approveDuelAndMove() {
+    const patch = buildApproveDuelPatch(room, KLASYCZNA_1V1_TILES);
+    if (!patch) return;
+    vibrate([20, 20, 20]);
+    update(ref(db, `rooms/${roomCode}`), patch).catch(() => {});
+  }
+
   function changeMapAsHost(nextMapId) {
     if (!me?.isHost && !isRealAdmin) return;
     const def = getMapById(nextMapId);
@@ -595,6 +701,8 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
       alert(
         allowSolo
           ? "Musi dołączyć przynajmniej 1 gracz (nie Widz)!"
+          : isDuel
+          ? "W trybie 1v1 potrzebujesz 1 gracza w Niebieskich i 1 gracza w Czerwonych!"
           : "Potrzebujesz min. jednej drużyny z 2 lub 3 graczami, żeby zacząć!"
       );
       return;
@@ -1084,6 +1192,10 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
             roomHasPro={roomHasPro}
             playerHasPro={playerHasPro}
             authUser={authUser}
+            isDuel={isDuel}
+            seriesWins={seriesWins}
+            onResetSeries={resetSeriesAsHost}
+            onChangeGameMode={changeGameModeAsHost}
             onChangeMap={changeMapAsHost}
             onToggleBetaPro={toggleBetaProAsHost}
             onOpenPro={() => setShowProModal(true)}
@@ -1101,6 +1213,8 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
                 <div className="text-xs font-black uppercase tracking-wider text-amber-800">
                   {currentTurn.isWarmup
                     ? "RUNDA NA ROZGRZEWKĘ (bez ruchu!)"
+                    : isDuel
+                    ? "Pojedynek 1v1 — Unikat!"
                     : currentTurn.tileType === "BATTLE"
                     ? "Grają wszyscy naraz!"
                     : "Wasza kolej!"}
@@ -1108,12 +1222,14 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
                 <h2 className="text-3xl font-display font-bold">
                   {currentTurn.tileType === "NORMAL"
                     ? `${myWordLimit} słów`
-                    : TILE_INFO[currentTurn.tileType]?.label}
+                    : getTileInfo(currentTurn.tileType, isDuel)?.label}
                 </h2>
                 <div className="inline-block px-3 py-1 rounded-xl bg-blue-100 border-2 border-blue-800 text-blue-950 font-black text-xs">
                   Limit: {myWordLimit} słów ·{" "}
                   {currentTurn.tileType === "TABOO"
                     ? "Zakazane słowa (Słowo / Obrazek)"
+                    : isDuel
+                    ? "To samo słowo = 0 pkt!"
                     : "Bęben: Słowo / Obrazek"}
                 </div>
                 {Number(myTeamData?.hotStreak || 0) >= 2 && (
@@ -1123,7 +1239,7 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
                 )}
 
                 <p className="text-sm font-bold text-amber-900">
-                  {TILE_INFO[currentTurn.tileType]?.desc}
+                  {getTileInfo(currentTurn.tileType, isDuel)?.desc}
                 </p>
 
                 {/* VA BANQUE OSTATNIEJ SZANSY (1x na grę dla ostatniej drużyny!) */}
@@ -1213,10 +1329,12 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
                 {isVaBanqueTurn && (
                   <div className="rounded-2xl border-[3px] border-amber-950 bg-yellow-200 p-3 space-y-1 vabanque-glow">
                     <div className="text-sm font-display font-bold uppercase text-amber-950">
-                      VA BANQUE! Cel: min. 4 trafienia
+                      {isDuel ? "VA BANQUE (Gospodarz): min. 4 unikaty" : "VA BANQUE! Cel: min. 4 trafienia"}
                     </div>
                     <div className="text-xs font-bold text-amber-900">
-                      4+ trafienia = <b>trafienia + 2 bonus</b> · Mniej niż 4 = <b>0 pkt i -1 pole</b>
+                      {isDuel
+                        ? <>4+ unikaty = <b>unikaty + 2 bonus</b> · Mniej niż 4 = <b>0 pkt i -1 pole</b> (rywal idzie normalnie)</>
+                        : <>4+ trafienia = <b>trafienia + 2 bonus</b> · Mniej niż 4 = <b>0 pkt i -1 pole</b></>}
                     </div>
                   </div>
                 )}
@@ -1237,7 +1355,9 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
                   }`}
                 >
                   {me.ready
-                    ? currentTurn.tileType === "BATTLE"
+                    ? isDuel
+                      ? "CZEKAM NA RYWALA ✓"
+                      : currentTurn.tileType === "BATTLE"
                       ? "CZEKAM NA POZOSTAŁYCH ✓"
                       : "CZEKAM NA DRUŻYNĘ ✓"
                     : "JESTEM GOTOWY!"}
@@ -1311,7 +1431,7 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
           </div>
         )}
 
-        {(room.phase === "INPUT" || room.phase === "ALL_BATTLE") && (
+        {(room.phase === "INPUT" || room.phase === "ALL_BATTLE" || room.phase === "DUEL_INPUT") && (
           <PhoneInputView
             room={room}
             roomCode={roomCode}
@@ -1342,7 +1462,7 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
           />
         )}
 
-        {(room.phase === "BATTLE_RESULT" || room.phase === "JUDGE") && (
+        {(room.phase === "BATTLE_RESULT" || room.phase === "JUDGE" || room.phase === "DUEL_JUDGE") && (
           <PhoneJudgeView
             mode={room.phase}
             roomCode={roomCode}
@@ -1361,6 +1481,10 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
             onAttachBattleWordToPair={attachBattleWordToPair}
             onRemoveBattlePair={removeBattlePair}
             onApproveJudge={judgeApproveAndMove}
+            onToggleDuelReject={toggleDuelReject}
+            onLinkDuelCollision={linkDuelCollision}
+            onRemoveDuelCollision={removeDuelCollision}
+            onApproveDuel={approveDuelAndMove}
             onApplyBattleResults={applyBattleResultsAsJudge}
             isClairvoyantVip={isClairvoyantVip}
             reactionCooldown={reactionCooldown}
@@ -1376,6 +1500,14 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
               <p className="text-xs font-black text-amber-800 italic">
                 „{room.lastMoveCommentary}”
               </p>
+            )}
+            {((seriesWins.blue || 0) > 0 || (seriesWins.red || 0) > 0 || isDuel) && (
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-amber-100 border-2 border-amber-950 font-black text-xs">
+                <span>🏆 Seria:</span>
+                <span className="text-blue-700">{seriesWins.blue || 0}</span>
+                <span>:</span>
+                <span className="text-red-700">{seriesWins.red || 0}</span>
+              </div>
             )}
             {me.isHost ? (
               <div className="space-y-2.5">
@@ -1425,6 +1557,19 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
               <p className="text-xs font-black text-amber-800 italic">
                 „{room.lastMoveCommentary}”
               </p>
+            )}
+
+            {((seriesWins.blue || 0) > 0 || (seriesWins.red || 0) > 0 || isDuel) && (
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-2xl bg-gradient-to-r from-blue-100 via-amber-100 to-red-100 border-2 border-amber-950 font-black text-sm">
+                <span>🏆 Wynik serii:</span>
+                <span className="text-blue-700">
+                  {getTeamDisplayName("blue", room.teams?.blue, playersObj)}: {seriesWins.blue || 0}
+                </span>
+                <span>:</span>
+                <span className="text-red-700">
+                  {getTeamDisplayName("red", room.teams?.red, playersObj)}: {seriesWins.red || 0}
+                </span>
+              </div>
             )}
 
             <GalaAwardsGrid awards={endgameAwards} compact />

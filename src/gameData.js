@@ -255,14 +255,14 @@ export function toArray(val) {
   return [];
 }
 
-export function getTileBadge(tile) {
+export function getTileBadge(tile, isDuel = false) {
   if (!tile) return { text: "5", sub: null, bg: "#DBEAFE", color: "#1D4ED8" };
   const wl = tile.wordLimit || 5;
   if (tile.type === "NORMAL") {
     const st = WORD_COUNT_STYLES[wl] || WORD_COUNT_STYLES[5];
     return { text: String(wl), sub: null, bg: st.bg, color: st.color };
   }
-  const info = TILE_INFO[tile.type] || TILE_INFO.NORMAL;
+  const info = getTileInfo(tile.type, isDuel);
   const compactShort =
     tile.type === "START"
       ? "S"
@@ -364,6 +364,63 @@ export const KLASYCZNA_TILES = [
   { id: 26, x: 70.4, y: 32.3, type: "TRAP",     wordLimit: 5 },
   { id: 27, x: 77.5, y: 28.1, type: "FINISH",   wordLimit: 6 },
 ];
+
+
+// Dedykowana wersja Klasycznej 2.5D WYŁĄCZNIE dla trybu Pojedynek 1v1 ("Unikat 1v1"):
+// - ZERO pól BITWA (BATTLE) i COFANIE (REVERSE) — każda runda to pojedynek obu graczy!
+// - Limity 5–6 słów (4–5 na Szybkiej Piłce), żeby tempo było szybkie i przyjemne do wspólnej oceny.
+// - Zwykła mapa KLASYCZNA_TILES powyżej pozostaje w 100% NIETKNIĘTA dla trybu drużynowego!
+export const KLASYCZNA_1V1_TILES = [
+  { id: 0,  x: 17.2, y: 77.5, type: "START",     wordLimit: 5 },
+  { id: 1,  x: 25.0, y: 72.6, type: "NORMAL",    wordLimit: 5 },
+  { id: 2,  x: 33.3, y: 71.5, type: "NORMAL",    wordLimit: 6 },
+  { id: 3,  x: 41.4, y: 73.5, type: "TABOO",     wordLimit: 5 },
+  { id: 4,  x: 49.7, y: 76.9, type: "NORMAL",    wordLimit: 5 },
+  { id: 5,  x: 58.1, y: 79.6, type: "FAST",      wordLimit: 4 },
+  { id: 6,  x: 66.6, y: 80.4, type: "NORMAL",    wordLimit: 6 },
+  { id: 7,  x: 74.5, y: 77.2, type: "SHORTCUT",  wordLimit: 5 },
+  { id: 8,  x: 81.0, y: 70.5, type: "NORMAL",    wordLimit: 5 },
+  { id: 9,  x: 82.5, y: 60.8, type: "VA_BANQUE", wordLimit: 6 },
+  { id: 10, x: 79.6, y: 51.9, type: "NORMAL",    wordLimit: 6 },
+  { id: 11, x: 73.1, y: 46.4, type: "NORMAL",    wordLimit: 5 },
+  { id: 12, x: 65.5, y: 45.4, type: "TABOO",     wordLimit: 5 },
+  { id: 13, x: 58.3, y: 47.9, type: "TRAP",      wordLimit: 5 },
+  { id: 14, x: 42.1, y: 57.6, type: "FAST",      wordLimit: 4 },
+  { id: 15, x: 34.2, y: 59.5, type: "NORMAL",    wordLimit: 6 },
+  { id: 16, x: 26.2, y: 58.1, type: "SHORTCUT",  wordLimit: 5 },
+  { id: 17, x: 19.2, y: 52.6, type: "NORMAL",    wordLimit: 5 },
+  { id: 18, x: 16.8, y: 43.6, type: "NORMAL",    wordLimit: 6 },
+  { id: 19, x: 19.1, y: 34.7, type: "NORMAL",    wordLimit: 6 },
+  { id: 20, x: 24.7, y: 28.0, type: "VA_BANQUE", wordLimit: 6 },
+  { id: 21, x: 32.2, y: 24.5, type: "TABOO",     wordLimit: 5 },
+  { id: 22, x: 39.7, y: 25.0, type: "TABOO",     wordLimit: 5 },
+  { id: 23, x: 47.2, y: 27.5, type: "NORMAL",    wordLimit: 5 },
+  { id: 24, x: 54.7, y: 30.7, type: "NORMAL",    wordLimit: 6 },
+  { id: 25, x: 62.4, y: 32.8, type: "NORMAL",    wordLimit: 5 },
+  { id: 26, x: 70.4, y: 32.3, type: "TRAP",      wordLimit: 5 },
+  { id: 27, x: 77.5, y: 28.1, type: "FINISH",    wordLimit: 5 },
+];
+
+export const TILE_INFO_1V1 = {
+  START:     { label: "Start",            short: "START", color: "#92400E", bg: "#FEF3C7", desc: "Start pojedynku 1v1." },
+  NORMAL:    { label: "Unikat (5–6)",     short: "5–6",   color: "#1D4ED8", bg: "#DBEAFE", desc: "Obaj wpisujecie skojarzenia. Zderzenie (to samo słowo) = 0 pkt! Każdy idzie o swoje unikaty." },
+  TABOO:     { label: "Zakazane (Tabu)",  short: "TABU",  color: "#C2410C", bg: "#FFEDD5", desc: "2 oczywiste słowa zakazane (0 pkt za użycie)." },
+  FAST:      { label: "Szybka piłka",     short: "x2",    color: "#A16207", bg: "#FEF08A", desc: "20 sek. (4 słowa), ale każdy unikat liczy się ×2!" },
+  SHORTCUT:  { label: "Skrót (Bonus +2)", short: "+2",    color: "#7E22CE", bg: "#F3E8FF", desc: "Gospodarz: 0 zderzeń i min. 3 unikaty = bonus +2 pola!" },
+  TRAP:      { label: "Czarna dziura",    short: "-2",    color: "#B91C1C", bg: "#FEE2E2", desc: "Gospodarz: 0 lub 1 unikat = cofka o 2 pola (rywal idzie normalnie)." },
+  VA_BANQUE: { label: "Va Banque",        short: "VA B.", color: "#78350F", bg: "#FDE047", desc: "Gospodarz: min. 4 unikaty = +2 bonus! Mniej niż 4 = 0 pkt i -1 pole (rywal idzie normalnie)." },
+  FINISH:    { label: "Meta",             short: "META",  color: "#B45309", bg: "#FCD34D", desc: "Dokładna liczba punktów na Metę (nadmiar odbija w tył)!" },
+};
+
+export function getTileInfo(tileType, isDuel = false) {
+  if (isDuel && TILE_INFO_1V1[tileType]) return TILE_INFO_1V1[tileType];
+  return TILE_INFO[tileType] || TILE_INFO.NORMAL;
+}
+
+export function getMapTilesForMode(mapId, gameMode = "teams") {
+  if (gameMode === "duel_1v1") return KLASYCZNA_1V1_TILES;
+  return loadSavedTilesForMap(mapId);
+}
 
 // === ZAMEK TAJEMNIC 2.0 (51 kamiennych pól: Zwrotnica Losu, Pętla Lochów z 3 Zapadniami, Brama Schodów 5+, Przedpole Tronu!) ===
 export const ZAMEK_BRIDGE_CONFIG = {
@@ -509,7 +566,7 @@ export const CHAOS_EVENTS = [
 ];
 
 export const PROMPT_PACKS_CATALOG = [
-  { id: "klasyczna",   name: "Klasyczna",        subtitle: "300 słów · 30 Tabu · 96 obrazków", premium: false, ready: true },
+  { id: "klasyczna",   name: "Klasyczna",        subtitle: "400 słów · 40 Tabu · 96 obrazków", premium: false, ready: true },
   { id: "domowka",     name: "Polska Domówka",   subtitle: "Wkrótce w Paczce 2 (grille, wesela, memy)", premium: true, ready: false },
   { id: "bez_cenzury", name: "Bez Cenzury 18+",  subtitle: "Wkrótce w Paczce 2 (ostre hasła na imprezę)", premium: true, ready: false },
 ];
@@ -697,59 +754,88 @@ export function pickExtraTabooWords(prompt, targetCount = 4) {
   return out.slice(0, targetCount);
 }
 
-// --- 300 SŁÓW PODZIELONYCH NA 10 KATEGORII ---
+// --- 400 SŁÓW PODZIELONYCH NA 10 KATEGORII ---
 export const WORD_BY_CATEGORY = {
   dom: [
-    "REMONT", "KUCHNIA", "PRACA", "BIURO", "KOMINEK", "PIŻAMA", "SEN", "BUDZIK", "WEEKEND",
-    "ŁAZIENKA", "SYPIALNIA", "BALKON", "STRYCH", "PIWNICA", "GARAŻ", "OGRÓD", "PRZEPROWADZKA", "SPRZĄTANIE", "PRANIE",
-    "FRYZJER", "PRZEZIĘBIENIE", "SĄSIEDZI", "KŁÓTNIA", "RANDKA", "NIEMOWLĘ", "NOC", "EMERYTURA", "NASTOLATEK", "WYPŁATA",
+    "REMONT", "KUCHNIA", "PRACA", "BIURO", "KOMINEK", "PIŻAMA", "SEN",
+    "BUDZIK", "WEEKEND", "ŁAZIENKA", "SYPIALNIA", "BALKON", "STRYCH", "PIWNICA",
+    "GARAŻ", "OGRÓD", "PRZEPROWADZKA", "SPRZĄTANIE", "PRANIE", "FRYZJER", "PRZEZIĘBIENIE",
+    "SĄSIEDZI", "KŁÓTNIA", "RANDKA", "NIEMOWLĘ", "NOC", "EMERYTURA", "NASTOLATEK",
+    "WYPŁATA", "PRALKA", "ZMYWARKA", "POŚCIEL", "KOŁDRA", "PODUSZKA", "DYWAN",
+    "FIRANKA", "TARAS", "SZAFKA", "WANNA", "PRYSZNIC",
   ],
   miejsca: [
-    "WAKACJE", "SZKOŁA", "ZOO", "SZPITAL", "RESTAURACJA", "LOTNISKO", "WARSZAWA", "BAŁTYK", "BIWAK", "PODRÓŻ",
-    "BIBLIOTEKA", "STUDIA", "EGZAMIN", "URLOP", "SUPERMARKET", "GALERIA HANDLOWA", "JARMARK", "TARG", "PIEKARNIA", "LODZIARNIA", "SKLEP",
-    "HOTEL", "WIEŚ", "APTEKA", "BANK", "POCZTA", "KOŚCIÓŁ", "CMENTARZ", "WIĘZIENIE", "SĄD", "POLICJA",
-    "STRAŻ POŻARNA", "STACJA BENZYNOWA", "WARSZTAT", "PLAC ZABAW", "PARK", "STADION", "KRAKÓW", "ZAKOPANE", "PARYŻ", "EGIPT",
+    "WAKACJE", "SZKOŁA", "ZOO", "SZPITAL", "RESTAURACJA", "LOTNISKO", "WARSZAWA",
+    "BAŁTYK", "BIWAK", "PODRÓŻ", "BIBLIOTEKA", "STUDIA", "EGZAMIN", "URLOP",
+    "SUPERMARKET", "GALERIA HANDLOWA", "JARMARK", "TARG", "PIEKARNIA", "LODZIARNIA", "SKLEP",
+    "HOTEL", "WIEŚ", "APTEKA", "BANK", "POCZTA", "KOŚCIÓŁ", "CMENTARZ",
+    "WIĘZIENIE", "SĄD", "POLICJA", "STRAŻ POŻARNA", "STACJA BENZYNOWA", "WARSZTAT", "PLAC ZABAW",
+    "PARK", "STADION", "KRAKÓW", "ZAKOPANE", "PARYŻ", "EGIPT", "BOISKO",
+    "PORT", "GDAŃSK", "WROCŁAW", "WENECJA", "LONDYN", "PRAGA", "BERLIN",
+    "RZYM",
   ],
   jedzenie: [
-    "PIZZA", "KAWA", "ŚNIADANIE", "GRILL", "OGNISKO", "OBIAD", "DESER", "CZEKOLADA", "BURGER", "SUSHI", "HERBATA",
-    "PIEROGI", "SCHABOWY", "ROSÓŁ", "KEBAB", "FRYTKI", "NALEŚNIKI", "SPAGHETTI", "POPCORN", "SER", "BIGOS",
-    "JABŁKO", "BANAN", "TRUSKAWKA", "CYTRYNA", "CZOSNEK", "CEBULA", "WINO", "PIWO", "KOLACJA", "PIKNIK",
+    "PIZZA", "KAWA", "ŚNIADANIE", "GRILL", "OGNISKO", "OBIAD", "DESER",
+    "CZEKOLADA", "BURGER", "SUSHI", "HERBATA", "PIEROGI", "SCHABOWY", "ROSÓŁ",
+    "KEBAB", "FRYTKI", "NALEŚNIKI", "SPAGHETTI", "POPCORN", "SER", "BIGOS",
+    "JABŁKO", "BANAN", "TRUSKAWKA", "CYTRYNA", "CZOSNEK", "CEBULA", "WINO",
+    "PIWO", "KOLACJA", "PIKNIK", "LODY", "SERNIK", "SZARLOTKA", "GOFRY",
+    "ZAPIEKANKA", "OMLET", "JAJECZNICA", "SAŁATKA", "OGÓREK", "POMIDOR", "MALINA",
   ],
   natura: [
-    "LAS", "GÓRY", "PLAŻA", "WIOSNA", "JESIEŃ", "PIES", "KOT", "KOŃ", "DŻUNGLA", "SAHARA",
-    "OCEAN", "WYSPA", "KSIĘŻYC", "MARS", "SŁOŃCE", "BURZA", "TĘCZA", "ZIMA",
-    "LATO", "REKIN", "LEW", "NIEDŹWIEDŹ", "WILK", "SŁOŃ", "PINGWIN", "DELFIN", "WĄŻ", "PAJĄK",
-    "KOMAR", "PSZCZOŁA", "KROWA", "KURA", "KACZKA", "WULKAN", "JASKINIA", "RZEKA", "JEZIORO", "TORNADO",
+    "LAS", "GÓRY", "PLAŻA", "WIOSNA", "JESIEŃ", "PIES", "KOT",
+    "KOŃ", "DŻUNGLA", "SAHARA", "OCEAN", "WYSPA", "KSIĘŻYC", "MARS",
+    "SŁOŃCE", "BURZA", "TĘCZA", "ZIMA", "LATO", "REKIN", "LEW",
+    "NIEDŹWIEDŹ", "WILK", "SŁOŃ", "PINGWIN", "DELFIN", "WĄŻ", "PAJĄK",
+    "KOMAR", "PSZCZOŁA", "KROWA", "KURA", "KACZKA", "WULKAN", "JASKINIA",
+    "RZEKA", "JEZIORO", "TORNADO", "WODOSPAD", "PUSTYNIA", "GRAD", "WIATR",
+    "LIS", "JELEŃ", "BOCIAN", "FOKA", "MOTYL",
   ],
   rozrywka: [
-    "SIŁOWNIA", "KINO", "PIŁKA NOŻNA", "CYRK", "BASEN", "AQUAPARK", "SAUNA", "TEATR", "KONCERT", "FESTIWAL",
-    "MUZEUM", "NARTY", "SNOWBOARD", "ŁYŻWY", "BAŁWAN", "GRY WIDEO", "MUZYKA", "TANIEC", "ZDJĘCIE",
-    "KOSZYKÓWKA", "SIATKÓWKA", "TENIS", "SZACHY", "BIEGANIE", "JOGA", "WĘDKARSTWO", "KAJAK", "JACHT", "KRĘGLE",
-    "BILARD", "KARAOKE", "PLANSZÓWKI", "LEGO", "RYSOWANIE", "PUZZLE", "SZYCIE", "KSIĄŻKA", "KASYNO", "WESOŁE MIASTECZKO",
+    "SIŁOWNIA", "KINO", "PIŁKA NOŻNA", "CYRK", "BASEN", "AQUAPARK", "SAUNA",
+    "TEATR", "KONCERT", "FESTIWAL", "MUZEUM", "NARTY", "SNOWBOARD", "ŁYŻWY",
+    "BAŁWAN", "GRY WIDEO", "MUZYKA", "TANIEC", "ZDJĘCIE", "KOSZYKÓWKA", "SIATKÓWKA",
+    "TENIS", "SZACHY", "BIEGANIE", "JOGA", "WĘDKARSTWO", "KAJAK", "JACHT",
+    "KRĘGLE", "BILARD", "KARAOKE", "PLANSZÓWKI", "LEGO", "RYSOWANIE", "PUZZLE",
+    "SZYCIE", "KSIĄŻKA", "KASYNO", "WESOŁE MIASTECZKO", "MARATON", "SQUASH", "PAINTBALL",
+    "ESCAPE ROOM", "RZUTKI", "POKER", "SNOOKER", "STAND-UP", "WSPINACZKA",
   ],
   popkultura: [
-    "KOSMOS", "PIRACI",
-    "WAMPIR", "ZOMBIE", "DUCH", "CZARODZIEJ", "SMOK", "RYCERZ", "KSIĘŻNICZKA", "SUPERBOHATER", "KOSMITA", "ROBOT",
-    "DINOZAUR", "MUMIA", "WIKING", "NINJA", "KOWBOJ", "DETEKTYW", "SZPIEG", "ZŁODZIEJ", "BAJKA", "HORROR",
+    "KOSMOS", "PIRACI", "WAMPIR", "ZOMBIE", "DUCH", "CZARODZIEJ", "SMOK",
+    "RYCERZ", "KSIĘŻNICZKA", "SUPERBOHATER", "KOSMITA", "ROBOT", "DINOZAUR", "MUMIA",
+    "WIKING", "NINJA", "KOWBOJ", "DETEKTYW", "SZPIEG", "ZŁODZIEJ", "BAJKA",
+    "HORROR", "HARRY POTTER", "WIEDŹMIN", "BATMAN", "SPIDER-MAN", "STAR WARS", "MATRIX",
+    "SHREK", "SYRENA", "TROLL", "CYKLOP", "JEDNOROŻEC", "GLADIATOR",
   ],
   swieta: [
-    "WESELE", "BOŻE NARODZENIE", "IMPREZA", "WESELNE POPRAWINY", "DZIEŃ DZIECKA", "HALLOWEEN", "SYLWESTER", "DOMÓWKA", "PREZENT", "URODZINY",
-    "WIELKANOC", "WALENTYNKI", "DZIEŃ KOBIET", "TŁUSTY CZWARTEK", "ANDRZEJKI", "MAJÓWKA", "PRIMA APRILIS", "DZIEŃ MATKI", "DZIEŃ BABCI", "STUDNIÓWKA",
-    "MATURA", "KARNAWAŁ", "PARAPETÓWKA", "BABY SHOWER", "WIECZÓR KAWALERSKI", "ROCZNICA", "BLACK FRIDAY", "WYCIECZKA SZKOLNA", "KOLONIE", "CHRZCINY",
+    "WESELE", "BOŻE NARODZENIE", "IMPREZA", "WESELNE POPRAWINY", "DZIEŃ DZIECKA", "HALLOWEEN", "SYLWESTER",
+    "DOMÓWKA", "PREZENT", "URODZINY", "WIELKANOC", "WALENTYNKI", "DZIEŃ KOBIET", "TŁUSTY CZWARTEK",
+    "ANDRZEJKI", "MAJÓWKA", "PRIMA APRILIS", "DZIEŃ MATKI", "DZIEŃ BABCI", "STUDNIÓWKA", "MATURA",
+    "KARNAWAŁ", "PARAPETÓWKA", "BABY SHOWER", "WIECZÓR KAWALERSKI", "ROCZNICA", "BLACK FRIDAY", "WYCIECZKA SZKOLNA",
+    "KOLONIE", "CHRZCINY", "MIKOŁAJKI", "DZIEŃ OJCA", "DZIEŃ DZIADKA", "BAL MASKOWY", "PIŻAMA PARTY",
+    "OPŁATEK", "KOLACJA PRZY ŚWIECACH", "OSKAR", "JUWENALIA", "KULIG",
   ],
   technologia: [
-    "SAMOCHÓD", "KOMPUTER", "POCIĄG", "ROWER", "STATEK", "SAMOLOT", "RAKIETA", "TELEFON", "TELEWIZOR",
-    "MOTOCYKL", "HULAJNOGA", "AUTOBUS", "TRAMWAJ", "METRO", "TAKSÓWKA", "HELIKOPTER", "ŁÓDŹ PODWODNA", "BALON", "DRON",
-    "LODÓWKA", "ODKURZACZ", "MIKROFALÓWKA", "ŻELAZKO", "PARASOL", "LUSTRO", "OKULARY", "ZEGAREK", "SŁUCHAWKI", "INTERNET",
+    "SAMOCHÓD", "KOMPUTER", "POCIĄG", "ROWER", "STATEK", "SAMOLOT", "RAKIETA",
+    "TELEFON", "TELEWIZOR", "MOTOCYKL", "HULAJNOGA", "AUTOBUS", "TRAMWAJ", "METRO",
+    "TAKSÓWKA", "HELIKOPTER", "ŁÓDŹ PODWODNA", "BALON", "DRON", "LODÓWKA", "ODKURZACZ",
+    "MIKROFALÓWKA", "ŻELAZKO", "PARASOL", "LUSTRO", "OKULARY", "ZEGAREK", "SŁUCHAWKI",
+    "INTERNET", "KLAWIATURA", "MONITOR", "TABLET", "POWERBANK", "ŁADOWARKA", "ROUTER",
+    "KONSOLA", "PENDRIVE", "KAMERA", "MIKROFON", "DRUKARKA",
   ],
   emocje: [
-    "DENTYSTA", "INFLUENCER", "POLITYK", "SZTUCZNA INTELIGENCJA", "MIŁOŚĆ", "ZDRADA", "SEKRET", "PLOTKA", "SZCZĘŚCIE", "PECH",
-    "MARZENIE", "NUDA", "STRES", "LENISTWO", "ZAZDROŚĆ", "KŁAMSTWO", "ZEMSTA", "MODA", "PIENIĄDZE", "SŁAWA",
+    "DENTYSTA", "INFLUENCER", "POLITYK", "SZTUCZNA INTELIGENCJA", "MIŁOŚĆ", "ZDRADA", "SEKRET",
+    "PLOTKA", "SZCZĘŚCIE", "PECH", "MARZENIE", "NUDA", "STRES", "LENISTWO",
+    "ZAZDROŚĆ", "KŁAMSTWO", "ZEMSTA", "MODA", "PIENIĄDZE", "SŁAWA", "WSTYD",
+    "ULGA", "SMUTEK", "GNIEW", "RADOŚĆ", "SZOK", "DUMA", "TĘSKNOTA",
+    "NADZIEJA", "PANIKA",
   ],
   dwuznaczne: [
-    "MAGAZYN",
-    "ZAMEK", "KLUCZ", "PILOT", "MYSZ", "POKÓJ", "FALA", "MANDAT", "KORONA", "PĄCZEK", "BATERIA",
-    "KARTA", "ŻURAW", "BLOK", "KOREK", "BOKS", "PŁYTA", "BAL", "SZPILKA", "ŁAWKA", "DYSK",
+    "MAGAZYN", "ZAMEK", "KLUCZ", "PILOT", "MYSZ", "POKÓJ", "FALA",
+    "MANDAT", "KORONA", "PĄCZEK", "BATERIA", "KARTA", "ŻURAW", "BLOK",
+    "KOREK", "BOKS", "PŁYTA", "BAL", "SZPILKA", "ŁAWKA", "DYSK",
+    "LIST", "PASEK", "KOSTKA", "GRZYB", "BĄK", "MOST", "TUSZ",
+    "OBCAS",
   ],
 };
 
@@ -766,7 +852,7 @@ WORD_CATEGORIES.forEach((category) => {
   });
 });
 
-// --- BAZA HASEŁ: 300 SŁÓW (10 KATEGORII), 30 TABU, 12 OBRAZKÓW ---
+// --- BAZA HASEŁ: 400 SŁÓW (10 KATEGORII), 40 TABU, 96 OBRAZKÓW ---
 export const PROMPTS = {
   WORD: BUILT_WORDS,
 
@@ -801,6 +887,16 @@ export const PROMPTS = {
     { text: "FRYZJER", forbidden: ["WŁOSY", "NOŻYCZKI"] },
     { text: "BANK", forbidden: ["PIENIĄDZE", "KREDYT"] },
     { text: "PRZEDSZKOLE", forbidden: ["DZIECKO", "ZABAWKA"] },
+    { text: "PIEKARNIA", forbidden: ["CHLEB", "BUŁKA"] },
+    { text: "CYRK", forbidden: ["KLAUN", "NAMIOT"] },
+    { text: "MUZEUM", forbidden: ["OBRAZ", "WYSTAWA"] },
+    { text: "APTEKA", forbidden: ["LEK", "RECEPTA"] },
+    { text: "TEATR", forbidden: ["SCENA", "AKTOR"] },
+    { text: "STADION", forbidden: ["MECZ", "KIBIC"] },
+    { text: "PIKNIK", forbidden: ["KOC", "KOSZYK"] },
+    { text: "SAUNA", forbidden: ["GORĄCO", "PARA"] },
+    { text: "BIWAK", forbidden: ["NAMIOT", "LAS"] },
+    { text: "AQUAPARK", forbidden: ["ZJEŻDŻALNIA", "WODA"] },
   ].map((item, i) => ({ id: `t${i + 1}`, ...item })),
 
   IMAGE: [

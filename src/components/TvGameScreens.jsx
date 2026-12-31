@@ -37,6 +37,7 @@ import { auth } from "../firebase";
 import {
   TEAMS_META,
   TILE_INFO,
+  getTileInfo,
   MAPS_CATALOG,
   PROMPT_PACKS_CATALOG,
   PROMPTS,
@@ -55,6 +56,7 @@ import {
   getPairDisplayLabel,
   getClairvoyantLeader,
   computeEndgameAwards,
+  computeDuelBreakdown,
 } from "../utils/gameEngine";
 import { shareOrDownloadRecapCard } from "../utils/recapCard";
 import {
@@ -79,6 +81,9 @@ export default function TvGameScreens({
   joinUrl,
   isLocalhost,
   tiles,
+  isDuel = false,
+  seriesWins = {},
+  onResetSeries,
   selectedMapId,
   currentMap,
   maxTileIdx,
@@ -133,7 +138,7 @@ export default function TvGameScreens({
   const activeTeamName = currentTurn.teamId
     ? getTeamDisplayName(currentTurn.teamId, activeTeam, playersObj)
     : "";
-  const tileMeta = TILE_INFO[currentTurn.tileType] || TILE_INFO.NORMAL;
+  const tileMeta = getTileInfo(currentTurn.tileType, isDuel);
   const stats = room.stats || createEmptyStats();
   const customPromptsCount = toArray(room.customPrompts).length;
   const clairvoyantLeader = getClairvoyantLeader(playersObj);
@@ -152,7 +157,7 @@ export default function TvGameScreens({
   )[0];
   const promptTextLen = (currentTurn.prompt?.text || "").length;
 
-  const isTyping = room.phase === "INPUT" || room.phase === "ALL_BATTLE";
+  const isTyping = room.phase === "INPUT" || room.phase === "ALL_BATTLE" || room.phase === "DUEL_INPUT";
   const timerPct =
     totalRoundSec > 0 ? Math.max(0, Math.min(100, (secondsLeft / totalRoundSec) * 100)) : 0;
   const timerUrgent = isTyping && !room.paused && secondsLeft <= 10 && secondsLeft > 0;
@@ -433,7 +438,7 @@ export default function TvGameScreens({
                 <div className="space-y-2">
                   <div className="p-2.5 rounded-2xl bg-amber-50 border-2 border-amber-900/50">
                     <div className="flex items-center justify-between text-xs font-black uppercase text-amber-900">
-                      <span>Plansza</span>
+                      <span>{isDuel ? "Tryb: ⚔️ Pojedynek 1v1" : "Plansza (Drużyny)"}</span>
                       {FREE_PRO_PROMO ? (
                         <span className="flex items-center gap-1 text-[10px] text-emerald-950 bg-emerald-200 px-2 py-0.5 rounded-full border border-emerald-800">
                           🎉 PRO tymczasowo darmowe!
@@ -448,6 +453,14 @@ export default function TvGameScreens({
                         </span>
                       )}
                     </div>
+                    {isDuel ? (
+                      <div className="mt-1.5 space-y-1 text-[11px] font-bold text-amber-950 leading-snug">
+                        <div>🗺️ Mapa: <b>Klasyczna 1v1</b> (28 pól, bez Bitwy i Cofania)</div>
+                        <div>⚖️ Sędzia: <b>Gracz Niebieski</b></div>
+                        <div>📚 Baza: <b>400 haseł · 40 Tabu · 96 obrazków</b></div>
+                      </div>
+                    ) : (
+                    <>
                     <div className="mt-1.5 flex gap-1.5 flex-wrap">
                       {MAPS_CATALOG.map((m) => {
                         const isPlayable = m.playable !== false;
@@ -487,11 +500,13 @@ export default function TvGameScreens({
                         </span>
                       ))}
                     </div>
+                    </>
+                    )}
                   </div>
 
                   <div className="text-xs font-bold text-amber-900 bg-amber-100/85 px-3 py-2 rounded-xl border border-amber-300 space-y-1">
                     <div>
-                      <b>{currentMap.name}</b> ({currentMap.hasBridge ? "51 pól (Zwrotnica + Pętla Lochów)" : `${tiles.length} pól`}) · Czas:{" "}
+                      <b>{isDuel ? "Klasyczna 1v1 (Unikat)" : currentMap.name}</b> ({!isDuel && currentMap.hasBridge ? "51 pól" : `${tiles.length} pól`}) · Czas:{" "}
                       <b>{room.settings?.roundTimeSec || 40}s</b>
                     </div>
                     <div className="flex flex-wrap gap-1">
@@ -538,15 +553,51 @@ export default function TvGameScreens({
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <h3 className="text-xl md:text-2xl font-display font-bold flex items-center gap-2">
-                      <Users className="w-5 h-5 text-amber-700" /> Drużyny (2–3 os. · {playersList.length - spectatorsList.length} graczy)
+                      <Users className="w-5 h-5 text-amber-700" />{" "}
+                      {isDuel
+                        ? `Pojedynek 1v1 (${playersList.length - spectatorsList.length}/2 graczy)`
+                        : `Drużyny (2–3 os. · ${playersList.length - spectatorsList.length} graczy)`}
                     </h3>
+                    {((seriesWins.blue || 0) > 0 || (seriesWins.red || 0) > 0) && (
+                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-200 border-2 border-amber-950 text-xs font-black">
+                        <span>🏆 Seria:</span>
+                        <span className="text-blue-700">{seriesWins.blue || 0}</span>
+                        <span>:</span>
+                        <span className="text-red-700">{seriesWins.red || 0}</span>
+                        {onResetSeries && (
+                          <button
+                            onClick={onResetSeries}
+                            className="ml-1 px-1.5 py-0.5 rounded bg-white border border-amber-900 text-[10px] hover:bg-red-100 cursor-pointer"
+                            title="Wyzeruj wynik serii"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <span className="text-[11px] font-black text-amber-800 bg-amber-100 px-2.5 py-1 rounded-xl border border-amber-300">
                       Zróbcie selfie drużyny na telefonie!
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {TEAMS_META.map((tm, idx) => {
+                  <div className="px-3 py-2 rounded-2xl bg-amber-50 border-2 border-amber-900/35 text-xs font-bold text-amber-950 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+                    {isDuel ? (
+                      <>
+                        <span><b>1.</b> Obaj wpisujecie skojarzenia</span>
+                        <span><b>2.</b> Takie samo słowo = <b>0 pkt (Zderzenie)</b></span>
+                        <span><b>3.</b> Każdy idzie o swoje unikaty! (⚖ Sędzia: Niebieski)</span>
+                      </>
+                    ) : (
+                      <>
+                        <span><b>1.</b> Drużyna wpisuje skojarzenia bez podglądania</span>
+                        <span><b>2.</b> Wspólne słowo = <b>+1 pkt</b></span>
+                        <span><b>3.</b> ⚖ Sędzia: <b>Niebiescy</b> (gdy nie grają)</span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className={`grid gap-2.5 ${isDuel ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"}`}>
+                    {(isDuel ? TEAMS_META.filter((t) => t.id === "blue" || t.id === "red") : TEAMS_META).map((tm, idx) => {
                       const members = playersList.filter(
                         (p) => p.role !== "spectator" && p.team === tm.id
                       );
@@ -576,9 +627,14 @@ export default function TvGameScreens({
                                 title={displayName}
                               >
                                 {displayName}
+                                {tm.id === "blue" && (
+                                  <span className="ml-1 px-1.5 py-0.2 rounded bg-blue-200 border border-blue-800 text-blue-950 text-[9px] font-black align-middle">
+                                    ⚖ SĘDZIA
+                                  </span>
+                                )}
                               </span>
                               <span className="text-[10px] font-black bg-white px-1.5 py-0.5 rounded-full border border-amber-900 shrink-0">
-                                {members.length}/3
+                                {members.length}/{isDuel ? 1 : 3}
                               </span>
                             </div>
 
@@ -701,7 +757,7 @@ export default function TvGameScreens({
                     size="sm"
                   />
                 )}
-                {currentTurn.tileType === "BATTLE" ? "BITWA WSZYSTKICH!" : activeTeamName}
+                {isDuel ? "⚔️ POJEDYNEK 1v1 — UNIKAT" : currentTurn.tileType === "BATTLE" ? "BITWA WSZYSTKICH!" : activeTeamName}
               </span>
               <span className="tv-pill px-4 py-2 rounded-2xl font-display font-bold text-xl md:text-2xl text-blue-900">
                 {currentTurn.wordLimit || 5} SŁÓW
@@ -780,7 +836,9 @@ export default function TvGameScreens({
                     : activeTeam?.color || "#2563EB",
               }}
             >
-              {currentTurn.nextPhaseAfterCountdown === "ALL_BATTLE"
+              {isDuel
+                ? `⚔️ POJEDYNEK 1v1 · ${currentTurn.promptKind === "IMAGE" ? "OBRAZEK" : "SŁOWO"}`
+                : currentTurn.nextPhaseAfterCountdown === "ALL_BATTLE"
                 ? `BITWA WSZYSTKICH · ${currentTurn.promptKind === "IMAGE" ? "OBRAZEK" : "SŁOWO"}`
                 : `${activeTeamName} · ${
                     currentTurn.tileType === "TABOO"
@@ -805,7 +863,7 @@ export default function TvGameScreens({
         )}
 
         {/* === EKRAN 3: AKCJA === */}
-        {(room.phase === "INPUT" || room.phase === "ALL_BATTLE") && (
+        {(room.phase === "INPUT" || room.phase === "ALL_BATTLE" || room.phase === "DUEL_INPUT") && (
           <div className="w-full max-w-[1480px] h-full flex flex-col justify-between gap-3">
             <div className="shrink-0 space-y-2">
               <div className="flex items-center justify-between flex-wrap gap-2">
@@ -814,7 +872,7 @@ export default function TvGameScreens({
                     className="px-4 py-1.5 rounded-2xl text-white font-display font-bold text-2xl md:text-3xl border-[3px] border-amber-950 shadow-[0_4px_0_#78350F] flex items-center gap-2.5"
                     style={{
                       backgroundColor:
-                        room.phase === "ALL_BATTLE" ? "#B45309" : activeTeam?.color || "#2563EB",
+                        room.phase === "DUEL_INPUT" ? "#BE123C" : room.phase === "ALL_BATTLE" ? "#B45309" : activeTeam?.color || "#2563EB",
                     }}
                   >
                     {activeTeam && room.phase !== "ALL_BATTLE" && (
@@ -826,7 +884,7 @@ export default function TvGameScreens({
                         size="sm"
                       />
                     )}
-                    {room.phase === "ALL_BATTLE" ? "BITWA WSZYSTKICH!" : activeTeamName}
+                    {room.phase === "DUEL_INPUT" ? "⚔️ 1v1 UNIKAT (pisz INACZEJ!)" : room.phase === "ALL_BATTLE" ? "BITWA WSZYSTKICH!" : activeTeamName}
                   </span>
                   <span className="tv-pill px-4 py-1.5 rounded-xl font-black text-base md:text-lg text-blue-950">
                     Limit: {currentTurn.wordLimit || 5} słów
@@ -965,7 +1023,7 @@ export default function TvGameScreens({
 
             {/* Postęp graczy u dołu sceny (z obsługą „Gotowe ✓” i bez widzów!) */}
             <div className="shrink-0 w-full flex justify-center gap-2.5 flex-wrap">
-              {(room.phase === "ALL_BATTLE"
+              {(room.phase === "ALL_BATTLE" || room.phase === "DUEL_INPUT"
                 ? getAllPlayingPlayerIds(playersObj, teamsObj)
                 : toArray(currentTurn.activePlayerIds)
               ).map((pid) => {
@@ -984,7 +1042,7 @@ export default function TvGameScreens({
                     style={{
                       backgroundColor: isFinished
                         ? "#D1FAE5"
-                        : room.phase === "ALL_BATTLE"
+                        : room.phase === "ALL_BATTLE" || room.phase === "DUEL_INPUT"
                         ? tMeta.light
                         : "#FFFDF5",
                     }}
@@ -992,7 +1050,7 @@ export default function TvGameScreens({
                     <span className="text-lg leading-none">{getAvatarEmoji(p.avatarId)}</span>
                     <span
                       className="font-display font-bold text-base md:text-xl"
-                      style={{ color: room.phase === "ALL_BATTLE" ? tMeta.hex : "#451A03" }}
+                      style={{ color: room.phase === "ALL_BATTLE" || room.phase === "DUEL_INPUT" ? tMeta.hex : "#451A03" }}
                     >
                       {p.name}
                     </span>
@@ -1020,6 +1078,137 @@ export default function TvGameScreens({
         )}
 
         {/* === EKRAN 3B: WYNIKI BITWY WSZYSTKICH (OBSŁUGA 2 ORAZ 3 GRACZY W DRUŻYNIE!) === */}
+
+        {/* === EKRAN 3C: WERYFIKACJA POJEDYNKU 1v1 („UNIKAT”) === */}
+        {room.phase === "DUEL_JUDGE" && (() => {
+          const ds = currentTurn.duelState || {};
+          const forb = currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
+          const hostTid = currentTurn.hostTeamId || currentTurn.teamId || "blue";
+          const bd = computeDuelBreakdown(ds, forb, currentTurn.tileType, hostTid);
+          const { playerA, playerB, statA, statB, deltaA, deltaB, bonusNoteA, bonusNoteB, mult } = bd;
+          const judgeName = playersObj[currentTurn.judgePlayerId]?.name || playerA.name || "Niebieski";
+
+          const renderCol = (player, stat, delta, bonusNote, colorHex, bgHex, isBlueJudge) => {
+            const wList = toArray(player.words);
+            const isHostCol = hostTid === player.teamId;
+            return (
+              <div
+                className="flex-1 min-w-0 rounded-3xl border-4 border-amber-950 p-4 flex flex-col gap-2.5 shadow-[0_6px_0_#78350F]"
+                style={{ backgroundColor: bgHex }}
+              >
+                <div className="flex items-center justify-between gap-2 border-b-2 border-amber-950/20 pb-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-2xl leading-none">{getAvatarEmoji(player.avatarId)}</span>
+                    <div className="min-w-0 text-left">
+                      <div className="font-display font-bold text-xl md:text-2xl truncate" style={{ color: colorHex }}>
+                        {player.name}
+                      </div>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {isBlueJudge && (
+                          <span className="px-1.5 py-0.2 rounded bg-blue-200 border border-blue-900 text-[10px] font-black text-blue-950">
+                            ⚖ SĘDZIA
+                          </span>
+                        )}
+                        {isHostCol && (
+                          <span className="px-1.5 py-0.2 rounded bg-amber-300 border border-amber-900 text-[10px] font-black text-amber-950">
+                            Gospodarz pola
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    className={`px-4 py-1.5 rounded-2xl border-[3px] border-amber-950 font-display font-bold text-2xl md:text-3xl shrink-0 shadow ${
+                      delta < 0 ? "bg-red-500 text-white" : "bg-white text-amber-950"
+                    }`}
+                  >
+                    {delta >= 0 ? `+${delta}` : delta}
+                  </div>
+                </div>
+
+                {bonusNote && (
+                  <div className="text-xs font-black text-center px-2 py-1 rounded-xl bg-amber-300 border-2 border-amber-950 text-amber-950">
+                    {bonusNote}
+                  </div>
+                )}
+
+                <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
+                  {wList.length === 0 ? (
+                    <div className="text-sm font-bold text-amber-900/60 italic py-6 text-center">
+                      Brak wpisanych słów
+                    </div>
+                  ) : (
+                    wList.map((w, i) => {
+                      const st = stat.statuses[i];
+                      const cls =
+                        st === "unique"
+                          ? "bg-emerald-200 border-emerald-700 text-emerald-950"
+                          : st === "collision"
+                          ? "bg-red-200 border-red-700 text-red-950 line-through"
+                          : st === "taboo"
+                          ? "bg-orange-200 border-orange-700 text-orange-950 line-through"
+                          : "bg-slate-200 border-slate-500 text-slate-600 line-through";
+                      const tag =
+                        st === "unique"
+                          ? "+1"
+                          : st === "collision"
+                          ? "💥 0"
+                          : st === "taboo"
+                          ? "TABU 0"
+                          : "✗ 0";
+                      return (
+                        <div
+                          key={i}
+                          className={`px-3.5 py-2 rounded-xl border-2 font-bold text-base md:text-xl flex items-center justify-between gap-2 ${cls}`}
+                        >
+                          <span className="truncate">
+                            {i + 1}. {w}
+                          </span>
+                          <span className="text-xs font-black px-2 py-0.5 rounded-lg bg-white/80 shrink-0 no-underline">
+                            {tag}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="text-xs font-black text-amber-950/80 text-center pt-1 border-t border-amber-950/15">
+                  Unikaty: {stat.uniques} {mult > 1 ? `×${mult}` : ""} · Zderzenia: {stat.colCount} · Odrzucone: {stat.rejCount + stat.tabCount}
+                </div>
+              </div>
+            );
+          };
+
+          return (
+            <div className="w-full max-w-6xl h-full game-panel rounded-3xl p-4 md:p-5 flex flex-col gap-3 overflow-hidden">
+              <div className="shrink-0 flex items-center justify-between border-b-2 border-amber-200 pb-2.5 flex-wrap gap-2">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <span className="px-3.5 py-1 rounded-xl bg-rose-200 border-2 border-amber-950 font-display font-bold text-lg md:text-xl">
+                    ⚔️ WYNIK 1v1 UNIKAT
+                  </span>
+                  <PromptMiniCard prompt={currentTurn.prompt} tileType={currentTurn.tileType} />
+                </div>
+                <span className="text-xs md:text-sm font-black bg-blue-200 px-3.5 py-1.5 rounded-xl border-2 border-blue-900 text-blue-950 flex items-center gap-1.5">
+                  <Gavel className="w-4 h-4" /> Sędzia (Niebieski): {judgeName}
+                </span>
+              </div>
+
+              {/* Prosta legenda kolorów */}
+              <div className="shrink-0 flex flex-wrap items-center justify-center gap-2 text-xs font-black">
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-200 border border-emerald-800 text-emerald-950">🟩 Unikat = +1 pkt</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-red-200 border border-red-800 text-red-950">🟥 Zderzenie = 0 pkt</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-slate-200 border border-slate-600 text-slate-800">⬜ Odrzucone / Tabu = 0 pkt</span>
+              </div>
+
+              <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-4 items-stretch overflow-hidden">
+                {renderCol(playerA, statA, deltaA, bonusNoteA, "#2563EB", "#EFF6FF", true)}
+                {renderCol(playerB, statB, deltaB, bonusNoteB, "#DC2626", "#FEF2F2", false)}
+              </div>
+            </div>
+          );
+        })()}
+
         {room.phase === "BATTLE_RESULT" && (
           <div className="w-full max-w-[1540px] h-full game-panel rounded-3xl p-4 md:p-5 flex flex-col gap-3 overflow-hidden">
             <div className="shrink-0 flex items-center justify-between border-b-2 border-amber-200 pb-2.5 flex-wrap gap-2">
@@ -1035,7 +1224,7 @@ export default function TvGameScreens({
                 <PromptMiniCard prompt={currentTurn.prompt} tileType={currentTurn.tileType} />
               </div>
               <span className="text-sm md:text-base font-black bg-amber-200 px-4 py-1.5 rounded-xl border-2 border-amber-900 flex items-center gap-2">
-                <Gavel className="w-4 h-4 md:w-5 md:h-5" /> Sędziuje:{" "}
+                <Gavel className="w-4 h-4 md:w-5 md:h-5" /> Sędzia:{" "}
                 {playersObj[currentTurn.judgePlayerId]?.name || "Host"}
               </span>
             </div>
@@ -1472,6 +1661,19 @@ export default function TvGameScreens({
               <p className="text-sm font-black text-amber-800 italic">„{room.lastMoveCommentary}”</p>
             )}
 
+            {((seriesWins.blue || 0) > 0 || (seriesWins.red || 0) > 0 || isDuel) && (
+              <div className="px-5 py-2 rounded-2xl bg-gradient-to-r from-blue-100 via-amber-100 to-red-100 border-[3px] border-amber-950 shadow-[0_4px_0_#78350F] flex items-center gap-3 font-display font-bold text-lg md:text-xl">
+                <span>🏆 Wynik serii:</span>
+                <span className="px-2.5 py-0.5 rounded-xl bg-blue-600 text-white">
+                  {getTeamDisplayName("blue", teamsObj.blue, playersObj)}: {seriesWins.blue || 0}
+                </span>
+                <span>:</span>
+                <span className="px-2.5 py-0.5 rounded-xl bg-red-600 text-white">
+                  {getTeamDisplayName("red", teamsObj.red, playersObj)}: {seriesWins.red || 0}
+                </span>
+              </div>
+            )}
+
             <div className="w-full space-y-1.5 text-left">
               {Object.entries(teamsObj)
                 .sort((a, b) => (b[1].position || 0) - (a[1].position || 0))
@@ -1507,14 +1709,14 @@ export default function TvGameScreens({
                 </div>
               </div>
               <div className="bg-emerald-100 border-2 border-emerald-800 rounded-2xl p-2.5">
-                <div className="text-[11px] font-black uppercase text-emerald-900">Łącznie trafień</div>
+                <div className="text-[11px] font-black uppercase text-emerald-900">{isDuel ? "Łącznie unikatów" : "Łącznie trafień"}</div>
                 <div className="text-2xl md:text-3xl font-display font-bold">
                   {stats.totalMatches || 0}
                 </div>
               </div>
               <div className="bg-red-100 border-2 border-red-800 rounded-2xl p-2.5">
-                <div className="text-[11px] font-black uppercase text-red-900">Alarmy anty-cheat</div>
-                <div className="text-2xl md:text-3xl font-display font-bold">{totalAlerts}</div>
+                <div className="text-[11px] font-black uppercase text-red-900">{isDuel ? "Zderzenia / Odrzuc." : "Alarmy anty-cheat"}</div>
+                <div className="text-2xl md:text-3xl font-display font-bold">{isDuel ? `${stats.totalCollisions || 0} / ${stats.totalRejected || 0}` : totalAlerts}</div>
                 {totalAlerts > 0 && topCheater && (
                   <div className="text-[10px] font-bold truncate">Lider: {topCheater.name}</div>
                 )}

@@ -31,6 +31,7 @@ import { auth } from "../firebase";
 import {
   TEAMS_META,
   TILE_INFO,
+  getTileInfo,
   toArray,
   getTileBadge,
   getTileById,
@@ -70,11 +71,14 @@ export default function TvBoardView({
   roomCode,
   joinUrl,
   tiles,
+  isDuel = false,
+  seriesWins = {},
   currentMap,
   maxTileIdx,
   boardBoxRef,
   displayPositions,
   hoppingTeamId,
+  hoppingTeamIds = {},
   boardShake,
   boardShakeHard,
   activeBanner,
@@ -142,7 +146,7 @@ export default function TvBoardView({
   const teamsObj = room.teams || {};
   const currentTurn = room.currentTurn || {};
   const activeTeam = teamsObj[currentTurn.teamId];
-  const tileMeta = TILE_INFO[currentTurn.tileType] || TILE_INFO.NORMAL;
+  const tileMeta = getTileInfo(currentTurn.tileType, isDuel);
   const editingTile = editingTileIdx !== null ? tiles[editingTileIdx] : null;
   const isLargeBoard = currentMap.badgeWidthPct >= 4.2;
 
@@ -348,7 +352,7 @@ export default function TvBoardView({
 
         {/* Wypukłe żetony pól na kamiennych polach planszy */}
         {tiles.map((tile, idx) => {
-          const badge = getTileBadge(tile);
+          const badge = getTileBadge(tile, isDuel);
           const isBeingEdited = editorOpen && editingTileIdx === idx;
           const isBeingMoved = editorOpen && movingTileIdx === idx;
           const clickableInEdit = effectiveAdmin && editorOpen && editorMode === "edit" && movingTileIdx === null;
@@ -426,7 +430,7 @@ export default function TvBoardView({
             const sameTileIdx = group.indexOf(tid);
             const sameTileCount = group.length;
             const { x: offsetX, y: offsetY, widthScale } = getPawnOffset(sameTileIdx, sameTileCount);
-            const isHopping = hoppingTeamId === tid;
+            const isHopping = hoppingTeamId === tid || !!hoppingTeamIds[tid];
             const isActiveTurnTeam =
               room.phase === "READY" &&
               (currentTurn.tileType === "BATTLE" || currentTurn.teamId === tid);
@@ -497,21 +501,21 @@ export default function TvBoardView({
             );
           })}
 
-        {/* WIELKI BANER AKCJI (MARIO PARTY STYLE) */}
+        {/* SMUKŁY BANER AKCJI U GÓRY — nie zasłania środka planszy, pionków ani mostu! */}
         {!editorOpen && activeBanner && (
-          <div className="absolute inset-0 z-[55] pointer-events-none flex items-center justify-center p-6">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-[55] pointer-events-none w-[90%] max-w-xl top-banner-slide">
             <div
-              className={`board-banner-pop bg-gradient-to-r ${
+              className={`bg-gradient-to-r ${
                 BANNER_STYLES[activeBanner.kind] || BANNER_STYLES.telepathy
-              } border-4 border-amber-950 rounded-3xl px-8 py-5 shadow-[0_12px_0_#451A03,0_22px_50px_rgba(0,0,0,0.45)] text-center max-w-2xl`}
+              } border-[3px] border-amber-950 rounded-2xl px-5 py-2 shadow-[0_6px_0_#451A03,0_14px_28px_rgba(0,0,0,0.35)] text-center`}
             >
-              <div className="font-display font-bold text-3xl md:text-5xl tracking-wide drop-shadow-[0_3px_0_rgba(0,0,0,0.28)] flex items-center justify-center gap-3">
-                <Sparkles className="w-8 h-8 shrink-0" />
+              <div className="font-display font-bold text-xl md:text-2xl tracking-wide drop-shadow-[0_2px_0_rgba(0,0,0,0.25)] flex items-center justify-center gap-2 leading-tight">
+                <Sparkles className="w-5 h-5 shrink-0" />
                 <span>{activeBanner.title}</span>
-                <Sparkles className="w-8 h-8 shrink-0" />
+                <Sparkles className="w-5 h-5 shrink-0" />
               </div>
               {activeBanner.subtitle && (
-                <div className="mt-1.5 text-base md:text-xl font-black opacity-95">
+                <div className="mt-0.5 text-xs md:text-sm font-black opacity-95 leading-snug">
                   {activeBanner.subtitle}
                 </div>
               )}
@@ -558,6 +562,18 @@ export default function TvBoardView({
         {/* ŚRODEK GÓRY: ZWROTNICA + GLOBALNE EFEKTY CHAOSU */}
         {!editorOpen && (
           <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 flex-wrap justify-center max-w-[46%]">
+            {isDuel && (
+              <div className="tv-pill px-3 py-1 rounded-2xl text-[11px] font-black flex items-center gap-2 bg-rose-100/95 text-amber-950 border-amber-950">
+                <span>⚔️ 1v1 UNIKAT</span>
+                <span className="px-1.5 py-0.2 rounded bg-blue-600 text-white">
+                  {seriesWins.blue || 0}
+                </span>
+                <span>:</span>
+                <span className="px-1.5 py-0.2 rounded bg-red-600 text-white">
+                  {seriesWins.red || 0}
+                </span>
+              </div>
+            )}
             {currentMap.hasBridge && (
               <div
                 className={`tv-pill px-3 py-1 rounded-2xl text-[11px] font-black flex items-center gap-1 transition-colors ${
@@ -663,38 +679,55 @@ export default function TvBoardView({
           </div>
         )}
 
-        {showLegend && !editorOpen && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="absolute top-14 left-3 z-50 game-panel rounded-2xl p-3 space-y-1.5 text-xs font-bold max-w-sm"
-          >
-            <div className="px-2 py-1.5 rounded-lg bg-blue-100 border-2 border-blue-700 text-blue-950">
-              <b>5–8</b> = ilość słów do wpisania · <b>META ★</b> = dokładna liczba pkt!
+        {showLegend && !editorOpen && (() => {
+          const presentTypes = new Set((tiles || []).map((t) => t.type));
+          const orderedTypes = isDuel
+            ? ["TABOO", "FAST", "SHORTCUT", "TRAP", "VA_BANQUE"]
+            : ["TURNTABLE", "STAIRS_GATE", "TRAPDOOR", "BRIDGE_GATE", "CHAOS", "VA_BANQUE", "TABOO", "FAST", "SHORTCUT", "TRAP", "REVERSE", "BATTLE"].filter((k) => presentTypes.has(k));
+          return (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute top-14 left-3 z-50 game-panel rounded-2xl p-3 space-y-2 text-xs font-bold max-w-md"
+            >
+              <div className="px-2.5 py-1.5 rounded-xl bg-blue-100 border-2 border-blue-700 text-blue-950 leading-snug">
+                {isDuel ? (
+                  <><b>⚔️ 1v1 UNIKAT:</b> to samo słowo = <b>0 pkt</b>! Każdy idzie o swoje unikaty. <b>Sędzia: Niebieski ⚖</b>.</>
+                ) : (
+                  <><b>5–8</b> = limit słów · <b>META ★</b> = dokładna liczba pkt · <b>Sędzia: Niebiescy ⚖</b> (gdy nie grają).</>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {orderedTypes.map((k) => {
+                  const info = getTileInfo(k, isDuel);
+                  return (
+                    <div
+                      key={k}
+                      className="px-2 py-1.5 rounded-xl border-2 flex items-start gap-1.5 leading-tight"
+                      style={{
+                        backgroundColor: info.bg,
+                        borderColor: info.color,
+                        color: info.color,
+                      }}
+                    >
+                      <span className="font-black shrink-0">{info.short}</span>
+                      <div>
+                        <div className="font-black text-[11px]">{info.label}</div>
+                        <div className="text-[10px] opacity-85 font-bold">{info.desc}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {["TURNTABLE", "STAIRS_GATE", "TRAPDOOR", "BRIDGE_GATE", "CHAOS", "VA_BANQUE", "TABOO", "FAST", "SHORTCUT", "TRAP", "REVERSE", "BATTLE"].map((k) => (
-                <div
-                  key={k}
-                  className="px-2 py-1 rounded-lg border-2 flex items-center gap-1.5"
-                  style={{
-                    backgroundColor: TILE_INFO[k].bg,
-                    borderColor: TILE_INFO[k].color,
-                    color: TILE_INFO[k].color,
-                  }}
-                >
-                  <span className="font-black">{TILE_INFO[k].short}</span>
-                  <span>{TILE_INFO[k].label}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {effectiveAdmin && devOpen && (
           <div
             onClick={(e) => e.stopPropagation()}
             className="absolute top-14 right-3 z-50 game-panel rounded-2xl p-3 flex flex-col gap-2 text-xs font-bold w-64"
           >
+            {!isDuel && (
             <button
               onClick={() => {
                 setEditorOpen(true);
@@ -707,6 +740,7 @@ export default function TvBoardView({
             >
               <Sliders className="w-4 h-4" /> Edytuj pola mapy ({tiles.length})
             </button>
+            )}
             <button
               onClick={() => openJsonModal("export")}
               className="w-full px-3 py-2 rounded-xl bg-white border-2 border-amber-900 flex items-center gap-2 font-black hover:bg-amber-100"
@@ -725,12 +759,14 @@ export default function TvBoardView({
             >
               Resetuj domyślne ({currentMap.defaultTiles.length} pól)
             </button>
+            {!isDuel && (
             <button
               onClick={() => switchMapFromTv?.(currentMap.id === "zamek_tajemnic" ? "klasyczna" : "zamek_tajemnic")}
               className="w-full px-3 py-2 rounded-xl bg-purple-200 border-2 border-purple-900 text-purple-950 flex items-center gap-2 font-black hover:bg-purple-300"
             >
               <Shuffle className="w-4 h-4" /> Mapa: {currentMap.id === "zamek_tajemnic" ? "Przełącz na Klasyczną" : "Przełącz na Zamek"}
             </button>
+            )}
             {currentMap.hasBridge && (
               <button
                 onClick={() => flipBridgeFromTv?.()}
@@ -1097,7 +1133,9 @@ export default function TvBoardView({
                           color: currentTurn.tileType === "BATTLE" ? "#B45309" : activeTeam.color,
                         }}
                       >
-                        {currentTurn.tileType === "BATTLE"
+                        {isDuel
+                          ? `Gospodarz pola: ${getTeamDisplayName(currentTurn.hostTeamId || currentTurn.teamId, activeTeam, playersObj)}`
+                          : currentTurn.tileType === "BATTLE"
                           ? "BITWA WSZYSTKICH!"
                           : getTeamDisplayName(currentTurn.teamId, activeTeam, playersObj)}
                       </span>
@@ -1171,6 +1209,11 @@ export default function TvBoardView({
                       <span className="text-[11px] font-black text-amber-800">
                         Pole {activeTeam.position || 0} (Meta: #{finishTileId})
                       </span>
+                      {playersObj[currentTurn.judgePlayerId] && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 border border-blue-800 text-blue-950 font-black">
+                          ⚖ Sędzia: {playersObj[currentTurn.judgePlayerId].name}
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] font-bold text-amber-900/90 truncate">{tileMeta.desc}</p>
                   </div>

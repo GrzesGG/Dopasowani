@@ -11,6 +11,7 @@ import {
   getTeamDisplayName,
   getTileById,
   ZAMEK_CHUTE_PATH,
+  KLASYCZNA_1V1_TILES,
 } from "../gameData";
 import {
   safeStorageGet,
@@ -90,9 +91,11 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
   const [showLegend, setShowLegend] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
 
-  const selectedMapId = room?.settings?.selectedMapId || "klasyczna";
+  const isDuel = room?.settings?.gameMode === "duel_1v1" || !!room?.currentTurn?.isDuel;
+  const selectedMapId = isDuel ? "klasyczna" : room?.settings?.selectedMapId || "klasyczna";
   const currentMap = getMapById(selectedMapId);
   const [tiles, setTiles] = useState(() => loadSavedTilesForMap("klasyczna"));
+  const effectiveTiles = isDuel ? KLASYCZNA_1V1_TILES : tiles;
 
   // Edytor pól (tylko Admin)
   const [editorOpen, setEditorOpen] = useState(false);
@@ -110,6 +113,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
   // Animacje pionków, banerów, fotobudki i reaktywność planszy
   const [displayPositions, setDisplayPositions] = useState({});
   const [hoppingTeamId, setHoppingTeamId] = useState(null);
+  const [hoppingTeamIds, setHoppingTeamIds] = useState({});
   const [boardShake, setBoardShake] = useState(false);
   const [boardShakeHard, setBoardShakeHard] = useState(false);
   const [activeBanner, setActiveBanner] = useState(null);
@@ -123,6 +127,8 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
   const handledTrapdoorAtRef = useRef(null);
   const handledTurntableAtRef = useRef(null);
   const handledPathAtRef = useRef(null);
+  const handledPathsByTeamAtRef = useRef(null);
+  const handledBouncesByTeamAtRef = useRef(null);
   const pathQueueRef = useRef({});
   const pendingTurntableRef = useRef(null);
   const pendingTrapdoorRef = useRef(null);
@@ -157,7 +163,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
 
   const boardBoxRef = useRef(null);
   usePreloadPromptImage(room?.currentTurn?.prompt);
-  const maxTileIdx = Math.max(0, tiles.length - 1);
+  const maxTileIdx = Math.max(0, effectiveTiles.length - 1);
 
   const joinUrl = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
   const isLocalhost =
@@ -285,8 +291,9 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
   }, [room?.phase, room?.currentTurn?.endsAt, room?.currentTurn?.prompt?.id, room?.currentTurn?.matchedPairs]);
 
   // Synchronizacja muzyki w tle (wycisza się podczas Pauzy)
-  const isFinalLap = isRoomInFinalLap(room, tiles);
-  const isTypingPhase = room?.phase === "INPUT" || room?.phase === "ALL_BATTLE";
+  const isFinalLap = isRoomInFinalLap(room, effectiveTiles);
+  const isTypingPhase =
+    room?.phase === "INPUT" || room?.phase === "ALL_BATTLE" || room?.phase === "DUEL_INPUT";
   useEffect(() => {
     const urgent = isTypingPhase && secondsLeft > 0 && secondsLeft <= 10;
     syncRoundMusic(isTypingPhase && !room?.paused, musicMuted, urgent, isFinalLap, selectedMapId);
@@ -296,6 +303,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
   useEffect(() => {
     const localDefault = loadSavedTilesForMap(selectedMapId);
     setTiles(localDefault);
+    if (isDuel) return undefined;
     if (roomRef.current) {
       const existingBoard = toArray(roomRef.current.boardTiles);
       if (!isValidTilesForMap(currentMap, existingBoard) || existingBoard.length !== localDefault.length) {
@@ -316,7 +324,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
       }
     });
     return () => unsub();
-  }, [selectedMapId, currentMap.firebaseKey, roomCode]);
+  }, [selectedMapId, currentMap.firebaseKey, roomCode, isDuel]);
 
   function saveTilesForCurrentMap(nextTiles) {
     if (!effectiveAdmin) return;
@@ -510,7 +518,9 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
           finalRound: null,
           createdAt: Date.now(),
           boardTiles: officialTiles,
+          seriesWins: {},
           settings: {
+            gameMode: "teams",
             roundTimeSec: 40,
             testSoloMode: false,
             warmupRound: false,
@@ -698,7 +708,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
           fireConfetti({ intense: false });
         }
       }
-      const hideT = setTimeout(() => setActiveBanner(null), 2700);
+      const hideT = setTimeout(() => setActiveBanner(null), 2400);
       return () => clearTimeout(hideT);
     } else if (room.lastMoveType === "trap" && !room.lastMoveBounce && !room.lastTrapdoorEvent) {
       playSfx("trap", sfxMutedRef.current);
@@ -730,7 +740,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
       return;
     }
 
-    if (activeTurntableEvent || overridePawnPos) return;
+    if (activeTurntableEvent || overridePawnPos || activeChaosEvent) return;
 
     const tt = room?.phase === "MOVE" ? room?.lastTurntableEvent : null;
     if (tt && tt.teamId && handledTurntableAtRef.current !== tt.at) {
@@ -777,6 +787,31 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
       };
     }
 
+    // Równoczesne skoki dla pojedynku 1v1 (obaj gracze idą o swoje punkty!)
+    const multiBounces = room?.phase === "MOVE" ? room?.lastMoveBouncesByTeam : null;
+    if (multiBounces && multiBounces._at && handledBouncesByTeamAtRef.current !== multiBounces._at) {
+      handledBouncesByTeamAtRef.current = multiBounces._at;
+      Object.entries(multiBounces).forEach(([tid, info]) => {
+        if (tid === "_at" || !info) return;
+        bounceQueueRef.current[tid] = {
+          steps: [...toArray(info.forwardPath), { pause: true }, ...toArray(info.bouncePath)],
+          idx: 0,
+        };
+      });
+    }
+
+    const multiPaths = room?.phase === "MOVE" ? room?.lastMovePathsByTeam : null;
+    if (multiPaths && multiPaths._at && handledPathsByTeamAtRef.current !== multiPaths._at) {
+      handledPathsByTeamAtRef.current = multiPaths._at;
+      Object.entries(multiPaths).forEach(([tid, steps]) => {
+        if (tid === "_at") return;
+        const arr = toArray(steps);
+        if (arr.length > 0) {
+          pathQueueRef.current[tid] = { steps: arr, idx: 0 };
+        }
+      });
+    }
+
     const timers = [];
     for (const tid of teamIds) {
       const target = teamsObj[tid]?.position || 0;
@@ -799,9 +834,13 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
             setBounceTick((x) => x + 1);
           } else {
             setHoppingTeamId(tid);
+            setHoppingTeamIds((prev) => ({ ...prev, [tid]: true }));
             playSfx("hop", sfxMutedRef.current);
             setDisplayPositions((prev) => ({ ...prev, [tid]: nextStep }));
-            setTimeout(() => setHoppingTeamId(null), 220);
+            setTimeout(() => {
+              setHoppingTeamId(null);
+              setHoppingTeamIds((prev) => ({ ...prev, [tid]: false }));
+            }, 220);
           }
         }, 240);
         timers.push(t);
@@ -816,9 +855,13 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
         const t = setTimeout(() => {
           pq.idx += 1;
           setHoppingTeamId(tid);
+          setHoppingTeamIds((prev) => ({ ...prev, [tid]: true }));
           playSfx("hop", sfxMutedRef.current);
           setDisplayPositions((prev) => ({ ...prev, [tid]: nextStep }));
-          setTimeout(() => setHoppingTeamId(null), 220);
+          setTimeout(() => {
+            setHoppingTeamId(null);
+            setHoppingTeamIds((prev) => ({ ...prev, [tid]: false }));
+          }, 220);
         }, 240);
         timers.push(t);
         continue;
@@ -862,6 +905,8 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
     room?.phase,
     room?.lastMoveBounce,
     room?.lastMovePath,
+    room?.lastMovePathsByTeam,
+    room?.lastMoveBouncesByTeam,
     room?.lastTurntableEvent,
     room?.lastTrapdoorEvent,
     displayPositions,
@@ -921,7 +966,9 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
     if (
       phase !== "INPUT" &&
       phase !== "ALL_BATTLE" &&
+      phase !== "DUEL_INPUT" &&
       phase !== "JUDGE" &&
+      phase !== "DUEL_JUDGE" &&
       phase !== "BATTLE_RESULT"
     ) {
       return;
@@ -1021,8 +1068,13 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
     timeouts.push(lockT);
 
     const goCountdown = setTimeout(() => {
+      const curT = roomRef.current?.currentTurn;
       const nextPhase =
-        roomRef.current?.currentTurn?.tileType === "BATTLE" ? "ALL_BATTLE" : "INPUT";
+        curT?.isDuel || roomRef.current?.settings?.gameMode === "duel_1v1"
+          ? "DUEL_INPUT"
+          : curT?.tileType === "BATTLE"
+          ? "ALL_BATTLE"
+          : "INPUT";
       update(ref(db, `rooms/${roomCode}`), {
         phase: "COUNTDOWN",
         "currentTurn/nextPhaseAfterCountdown": nextPhase,
@@ -1076,7 +1128,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
   // Timer rundy (obsługuje Pauzę)
   useEffect(() => {
     const endsAt = room?.currentTurn?.endsAt;
-    if ((room?.phase !== "INPUT" && room?.phase !== "ALL_BATTLE") || !endsAt) return;
+    if ((room?.phase !== "INPUT" && room?.phase !== "ALL_BATTLE" && room?.phase !== "DUEL_INPUT") || !endsAt) return;
 
     if (room?.paused) {
       setSecondsLeft(Math.max(0, Math.ceil((room.pausedRemainingMs || 0) / 1000)));
@@ -1103,7 +1155,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
         clearInterval(interval);
         const curRoom = roomRef.current;
         if (!curRoom || curRoom.paused) return;
-        if (curRoom.phase === "INPUT") finishInputPhase(curRoom);
+        if (curRoom.phase === "INPUT" || curRoom.phase === "DUEL_INPUT") finishInputPhase(curRoom);
         if (curRoom.phase === "ALL_BATTLE") finishBattlePhase(curRoom);
       }
     }, 180);
@@ -1116,7 +1168,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
     if (
       !room ||
       room.paused ||
-      (room.phase !== "INPUT" && room.phase !== "ALL_BATTLE") ||
+      (room.phase !== "INPUT" && room.phase !== "ALL_BATTLE" && room.phase !== "DUEL_INPUT") ||
       !room.currentTurn
     ) {
       return;
@@ -1142,7 +1194,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
 
     if (allDone) {
       endedEndsAtRef.current = endsAt;
-      if (room.phase === "INPUT") finishInputPhase(room);
+      if (room.phase === "INPUT" || room.phase === "DUEL_INPUT") finishInputPhase(room);
       else finishBattlePhase(room);
     }
   }, [room?.phase, room?.paused, room?.players, room?.currentTurn?.wordLimit, room?.currentTurn?.endsAt]);
@@ -1168,14 +1220,14 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
   function tvForceEndRound() {
     const cur = roomRef.current;
     if (!cur) return;
-    if (cur.phase === "INPUT") finishInputPhase(cur);
+    if (cur.phase === "INPUT" || cur.phase === "DUEL_INPUT") finishInputPhase(cur);
     else if (cur.phase === "ALL_BATTLE") finishBattlePhase(cur);
   }
 
   function tvNextTurn() {
     const cur = roomRef.current;
     if (!cur) return;
-    const patch = buildNextTurnPatch(cur, tiles);
+    const patch = buildNextTurnPatch(cur, isDuel ? KLASYCZNA_1V1_TILES : tiles);
     if (patch) update(ref(db, `rooms/${roomCode}`), patch);
   }
 
@@ -1259,6 +1311,8 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
     setDisplayPositions({});
     bounceQueueRef.current = {};
     handledBounceAtRef.current = null;
+    handledPathsByTeamAtRef.current = null;
+    handledBouncesByTeamAtRef.current = null;
     handledBannerAtRef.current = null;
     setActiveBanner(null);
     seenAwayRef.current = {};
@@ -1289,7 +1343,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
 
 
   function switchMapFromTv(nextMapId) {
-    if (!effectiveAdmin) return;
+    if (!effectiveAdmin || isDuel) return;
     const def = getMapById(nextMapId);
     const loaded = loadSavedTilesForMap(def.id);
     setTiles(loaded);
@@ -1338,12 +1392,15 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
         room={room}
         roomCode={roomCode}
         joinUrl={joinUrl}
-        tiles={tiles}
+        tiles={effectiveTiles}
+        isDuel={isDuel}
+        seriesWins={room.seriesWins || {}}
         currentMap={currentMap}
         maxTileIdx={maxTileIdx}
         boardBoxRef={boardBoxRef}
         displayPositions={displayPositions}
         hoppingTeamId={hoppingTeamId}
+        hoppingTeamIds={hoppingTeamIds}
         boardShake={boardShake}
         boardShakeHard={boardShakeHard}
         activeBanner={activeBanner}
@@ -1416,7 +1473,10 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
       roomCode={roomCode}
       joinUrl={joinUrl}
       isLocalhost={isLocalhost}
-      tiles={tiles}
+      tiles={effectiveTiles}
+      isDuel={isDuel}
+      seriesWins={room.seriesWins || {}}
+      onResetSeries={() => update(ref(db, `rooms/${roomCode}`), { seriesWins: {} }).catch(() => {})}
       selectedMapId={selectedMapId}
       currentMap={currentMap}
       maxTileIdx={maxTileIdx}

@@ -81,6 +81,18 @@ const LINES = {
     "Most zsuwa się w stronę Lochów! Uważajcie na czerwone zapadnie!",
     "Kierunek: Kratownica! Teraz liczą się stalowe nerwy!",
   ],
+  duel_win: [
+    "Czyste unikaty! Przeciwnik nie zgadł Twoich myśli!",
+    "Sprytnie zagrane — zero litości w pojedynku 1v1!",
+  ],
+  duel_tie: [
+    "Idziecie łeb w łeb! Prawie identyczne tempo!",
+    "Zderzenie umysłów — pełny remis na mecie i dogrywka!",
+  ],
+  duel_collision: [
+    "Zderzenie myśli! Obaj straciliście oczywiste skojarzenia!",
+    "Za podobnie myślicie — punkty wyparowały w zderzeniach!",
+  ],
   shield: [
     "Złota Tarcza uratowała im skórę! Ale fart!",
     "Pułapka odbija się od tarczy — dziś mają anielską ochronę!",
@@ -112,6 +124,9 @@ export function getRoundCommentary({ count = 0, moveType = "normal", seed = 0 })
   if (moveType === "stairs_win") return pick(LINES.stairs_win, seed);
   if (moveType === "turntable_shortcut") return pick(LINES.turntable_shortcut, seed);
   if (moveType === "turntable_dungeon") return pick(LINES.turntable_dungeon, seed);
+  if (moveType === "duel_win") return pick(LINES.duel_win, seed);
+  if (moveType === "duel_tie") return pick(LINES.duel_tie, seed);
+  if (moveType === "duel_collision") return pick(LINES.duel_collision, seed);
   if (moveType === "shield") return pick(LINES.shield, seed);
   if (moveType === "win") return pick(LINES.win, seed);
   if (count <= 0) return pick(LINES.zero, seed);

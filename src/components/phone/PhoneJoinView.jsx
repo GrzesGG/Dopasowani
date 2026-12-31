@@ -26,6 +26,11 @@ export default function PhoneJoinView({
 }) {
   const teamsObj = room?.teams || {};
   const isLobby = room?.phase === "LOBBY" || room?.phase === "WELCOME";
+  const isDuel = room?.settings?.gameMode === "duel_1v1";
+  const maxPerTeam = isDuel ? 1 : 3;
+  const visibleTeams = isDuel
+    ? TEAMS_META.filter((t) => t.id === "blue" || t.id === "red")
+    : TEAMS_META;
 
   // Odświeżaj zegar co 3 s, żeby status online/offline (po rozładowaniu baterii) aktualizował się na żywo
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -85,6 +90,11 @@ export default function PhoneJoinView({
                 GRA TRWA
               </span>
             )}
+          </div>
+          <div className={`px-3 py-1 rounded-full border-2 border-amber-950 text-[11px] font-black ${
+            isDuel ? "bg-rose-200 text-amber-950" : "bg-sky-100 text-sky-950"
+          }`}>
+            {isDuel ? "⚔️ Tryb: POJEDYNEK 1v1 (2 graczy · Unikat)" : "👥 Tryb: DRUŻYNY (2–3 os. w drużynie)"}
           </div>
           {FREE_PRO_PROMO && (
             <div className="px-3 py-0.5 rounded-full bg-emerald-100 border border-emerald-700 text-emerald-950 text-[11px] font-black">
@@ -320,14 +330,14 @@ export default function PhoneJoinView({
                   <label className="text-[11px] font-black uppercase tracking-wider text-amber-900">
                     Wybierz drużynę
                   </label>
-                  <span className="text-[10px] font-black text-amber-700">2 lub 3 osoby</span>
+                  <span className="text-[10px] font-black text-amber-700">{isDuel ? "1v1 (1 os. na kolor)" : "2–3 os. w drużynie"}</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  {TEAMS_META.map((t) => {
+                  {visibleTeams.map((t) => {
                     const cnt = Object.values(playersObj).filter(
                       (p) => p && p.role !== "spectator" && p.team === t.id
                     ).length;
-                    const full = cnt >= 3;
+                    const full = cnt >= maxPerTeam;
                     const active = selectedTeam === t.id;
                     const teamData = teamsObj[t.id];
                     const previewPawn = teamData?.pawnId || t.defaultPawnId;
@@ -357,6 +367,7 @@ export default function PhoneJoinView({
                           />
                           <span className="truncate">
                             {teamData?.customName?.trim() || t.name}
+                            {t.id === "blue" && " ⚖"}
                           </span>
                         </span>
                         <span
@@ -364,7 +375,7 @@ export default function PhoneJoinView({
                             active ? "bg-black/25 text-white" : "bg-white/85 text-amber-950"
                           }`}
                         >
-                          {cnt}/3
+                          {cnt}/{maxPerTeam}
                         </span>
                       </button>
                     );
@@ -381,6 +392,14 @@ export default function PhoneJoinView({
                   wyniki rund (🔮 Jasnowidz) i rzucać reakcje emoji na ekran TV.
                 </p>
               </div>
+            )}
+
+            {tab === "player" && (
+              <p className="text-[11px] font-bold text-amber-900 bg-blue-50 border border-blue-300 rounded-xl px-2.5 py-1.5 text-center leading-snug">
+                {isDuel
+                  ? "⚖ Gracz Niebieski jest Sędzią (zaznacza sporne słowa po rundzie)."
+                  : "⚖ Drużyna Niebieska pełni rolę Sędziego (gdy nie gra swojej rundy)."}
+              </p>
             )}
 
             <button

@@ -518,3 +518,19 @@
     0 0 18px 4px rgba(239, 68, 68, 0.72),
     0 4px 0 rgba(69, 26, 3, 0.9) !important;
 }
+
+
+.top-banner-slide {
+  animation: topBannerIn 0.38s cubic-bezier(0.2, 1.2, 0.3, 1) both;
+}
+
+@keyframes topBannerIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}

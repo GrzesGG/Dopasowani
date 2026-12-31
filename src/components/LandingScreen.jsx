@@ -93,7 +93,7 @@ export default function LandingScreen({ onCreateTvRoom, onJoinRoom }) {
           <div className="flex flex-col items-center text-center gap-2 pt-2">
             <GameLogo size="md" />
             <p className="text-sm font-black text-amber-900 bg-white/80 px-4 py-1 rounded-full border-2 border-amber-900/30">
-              Imprezowa gra telepatii na TV i telefony
+              Drużyny (4+ os.) oraz Pojedynek 1v1 (2 graczy)!
             </p>
           </div>
 
@@ -230,7 +230,7 @@ export default function LandingScreen({ onCreateTvRoom, onJoinRoom }) {
       {/* Główna scena */}
       <div className="flex-1 flex flex-col items-center justify-center px-8 py-6 gap-5 max-w-5xl mx-auto w-full text-center">
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full tv-pill text-xs font-black uppercase tracking-widest text-amber-900">
-          <Sparkles className="w-4 h-4 text-amber-600" /> Imprezowa gra skojarzeń na TV i telefony
+          <Sparkles className="w-4 h-4 text-amber-600" /> Imprezowa gra skojarzeń · Drużyny (4+ os.) i NOWY Pojedynek 1v1!
         </div>
 
         <GameLogo size="lg" />
@@ -245,7 +245,7 @@ export default function LandingScreen({ onCreateTvRoom, onJoinRoom }) {
         {FREE_PRO_PROMO && (
           <div className="inline-flex items-center gap-2 px-5 py-1.5 rounded-full bg-gradient-to-r from-emerald-200 via-yellow-200 to-purple-200 border-[2.5px] border-amber-950 shadow-[0_4px_0_#78350F] text-xs md:text-sm font-black text-amber-950">
             <span>🎉 PROMOCJA:</span>
-            <span>Wersja PRO (Zamek Tajemnic + 6 pionków 3D) jest teraz tymczasowo DARMOWA dla każdego!</span>
+            <span>Tryb 1v1 (2 graczy) + 400 haseł + PRO (Zamek i 6 pionków 3D) tymczasowo DARMOWE!</span>
           </div>
         )}
 

@@ -245,6 +245,11 @@ export default function PhoneInputView({
           </div>
         )}
 
+        {room.phase === "DUEL_INPUT" && (
+          <div className="shrink-0 px-2.5 py-1 rounded-xl bg-rose-600 text-white border-2 border-amber-950 text-[11px] font-black text-center">
+            ⚔️ UNIKAT 1v1: pisz INACZEJ niż rywal! (to samo słowo = 0 pkt)
+          </div>
+        )}
         {currentTurn.roundTimeOverride === 20 && (
           <div className="shrink-0 px-2 py-0.5 rounded-lg bg-red-600 text-white border border-amber-950 text-[11px] font-black text-center animate-pulse">
             ⏱ SABOTAŻ ZEGARA (WSZYSCY)! Tylko 20 sekund!

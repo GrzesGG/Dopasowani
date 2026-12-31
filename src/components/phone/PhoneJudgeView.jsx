@@ -3,7 +3,7 @@ import { ref, update } from "firebase/database";
 import { Unlink, RotateCcw, Link2, Sparkles, Check } from "lucide-react";
 import { db } from "../../firebase";
 import { toArray, isWordForbidden, findNearMatches } from "../../gameData";
-import { getMatchedIndexSets, getPairDisplayLabel } from "../../utils/gameEngine";
+import { getMatchedIndexSets, getPairDisplayLabel, computeDuelBreakdown } from "../../utils/gameEngine";
 import { vibrate } from "../../utils/sound";
 import { PromptMiniCard, ReactionSenderBar } from "../CommonUI";
 
@@ -25,6 +25,10 @@ export default function PhoneJudgeView({
   onAttachBattleWordToPair,
   onRemoveBattlePair,
   onApproveJudge,
+  onToggleDuelReject,
+  onLinkDuelCollision,
+  onRemoveDuelCollision,
+  onApproveDuel,
   onApplyBattleResults,
   isClairvoyantVip,
   reactionCooldown,
@@ -33,6 +37,7 @@ export default function PhoneJudgeView({
 }) {
   // Uniwersalny wybór słowa: { pIdx, wIdx, word } (działa dla 2 oraz 3 graczy!)
   const [selected, setSelected] = useState(null);
+  const [duelTool, setDuelTool] = useState("reject"); // "reject" | "collide"
 
   function renderColumnsGrid(cols, pairs, onLink, onAttach, onRemove, checkTaboo) {
     const matchedSets = getMatchedIndexSets(pairs, cols.length);
@@ -180,6 +185,237 @@ export default function PhoneJudgeView({
           })}
         </div>
       </>
+    );
+  }
+
+
+  if (mode === "DUEL_JUDGE") {
+    const ds = currentTurn.duelState || {};
+    const hostTid = currentTurn.hostTeamId || currentTurn.teamId || "blue";
+    const bd = computeDuelBreakdown(ds, forbidden, currentTurn.tileType, hostTid);
+    const { playerA, playerB, statA, statB, deltaA, deltaB, bonusNoteA, bonusNoteB } = bd;
+    const cols = [playerA, playerB];
+    const collisions = toArray(ds.collisions);
+    const nearMatches = findNearMatches(
+      [toArray(playerA.words), toArray(playerB.words)],
+      collisions,
+      forbidden
+    );
+    const judgeName = playersObj[currentTurn.judgePlayerId]?.name || playerA.name || "Niebieski";
+
+    function handleDuelTap(pIdx, wIdx, word, st) {
+      if (st === "taboo") return;
+      if (duelTool === "reject") {
+        if (st === "collision") return;
+        vibrate(14);
+        onToggleDuelReject?.(pIdx, wIdx);
+        return;
+      }
+      // Tryb "collide": połącz 2 słowa z różnych kolumn jako synonim (zderzenie = 0 pkt)
+      if (st === "rejected") return;
+      if (!selected) {
+        vibrate(10);
+        setSelected({ pIdx, wIdx, word });
+        return;
+      }
+      if (selected.pIdx === pIdx && selected.wIdx === wIdx) {
+        setSelected(null);
+        return;
+      }
+      if (selected.pIdx === pIdx) {
+        setSelected({ pIdx, wIdx, word });
+        return;
+      }
+      vibrate(18);
+      onLinkDuelCollision?.(selected, { pIdx, wIdx, word });
+      setSelected(null);
+    }
+
+    return (
+      <div className="game-card-3d rounded-3xl p-4 space-y-3 my-auto">
+        <div className="flex justify-center">
+          <PromptMiniCard prompt={currentTurn.prompt} tileType={currentTurn.tileType} compact />
+        </div>
+
+        {/* Prosta legenda kolorów */}
+        <div className="flex flex-wrap justify-center gap-1 text-[10px] font-black">
+          <span className="px-2 py-0.5 rounded-full bg-emerald-200 border border-emerald-800 text-emerald-950">🟩 +1 Unikat</span>
+          <span className="px-2 py-0.5 rounded-full bg-red-200 border border-red-800 text-red-950">🟥 Zderzenie 0</span>
+          <span className="px-2 py-0.5 rounded-full bg-slate-200 border border-slate-500 text-slate-800">⬜ Odrzucone 0</span>
+        </div>
+
+        {isJudge ? (
+          <>
+            <div className="text-center space-y-0.5">
+              <div className="inline-block px-2.5 py-0.5 rounded-full bg-blue-200 border border-blue-900 text-blue-950 text-[10px] font-black">
+                ⚖ Jesteś Sędzią (Niebieski)
+              </div>
+              <p className="text-[11px] font-bold text-amber-800 leading-snug">
+                Ustalcie razem na głos: zielone = <b>zaliczone</b>. Kliknij tylko błędne słowa lub połącz synonimy!
+              </p>
+            </div>
+
+            {/* Przełącznik 1 klik: Odrzuć bzdurę vs Połącz zderzenie */}
+            <div className="grid grid-cols-2 gap-1.5 bg-amber-100 p-1 rounded-2xl border-2 border-amber-900/40">
+              <button
+                type="button"
+                onClick={() => {
+                  setDuelTool("reject");
+                  setSelected(null);
+                  vibrate(10);
+                }}
+                className={`py-1.5 rounded-xl text-[11px] font-black transition ${
+                  duelTool === "reject"
+                    ? "bg-slate-700 text-white border-2 border-amber-950"
+                    : "text-amber-900"
+                }`}
+              >
+                ✗ Odrzuć / Przywróć
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDuelTool("collide");
+                  setSelected(null);
+                  vibrate(10);
+                }}
+                className={`py-1.5 rounded-xl text-[11px] font-black transition ${
+                  duelTool === "collide"
+                    ? "bg-red-500 text-white border-2 border-amber-950"
+                    : "text-amber-900"
+                }`}
+              >
+                💥 Połącz zderzenie
+              </button>
+            </div>
+
+            {/* Ręczne / wykryte zderzenia — można odpiąć jeśli automat się pomylił */}
+            {collisions.length > 0 && (
+              <div className="space-y-1 max-h-20 overflow-y-auto">
+                {collisions.map((pair, idx) => (
+                  <div
+                    key={pair.id || idx}
+                    className="flex items-center justify-between gap-2 bg-red-100 border-2 border-red-700 px-2.5 py-1 rounded-xl text-[11px] font-black text-red-950"
+                  >
+                    <span className="truncate">💥 {getPairDisplayLabel(pair)}</span>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveDuelCollision?.(idx)}
+                      className="p-0.5 bg-white rounded border border-red-800"
+                      title="Cofnij zderzenie (zwróć punkty)"
+                    >
+                      <Unlink className="w-3 h-3 text-red-700" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Podpowiedzi prawie identycznych słów */}
+            {nearMatches.length > 0 && (
+              <div className="bg-yellow-100 border-2 border-amber-600 rounded-2xl p-2 space-y-1">
+                <div className="text-[10px] font-black uppercase text-amber-900">
+                  Prawie takie same — oznacz jako zderzenie:
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {nearMatches.map((nm) => (
+                    <button
+                      key={nm.id}
+                      type="button"
+                      onClick={() => onLinkDuelCollision?.(nm.a, nm.b)}
+                      className="px-2 py-0.5 rounded-lg bg-red-200 border border-red-800 text-[10px] font-black text-red-950"
+                    >
+                      💥 {nm.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 2 kolumny słów */}
+            <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto">
+              {[0, 1].map((pIdx) => {
+                const col = cols[pIdx];
+                const stat = pIdx === 0 ? statA : statB;
+                const d = pIdx === 0 ? deltaA : deltaB;
+                const note = pIdx === 0 ? bonusNoteA : bonusNoteB;
+                return (
+                  <div key={pIdx} className="space-y-1 min-w-0">
+                    <div
+                      className={`text-[11px] font-black text-center px-1.5 py-0.5 rounded-lg border truncate ${
+                        pIdx === 0
+                          ? "bg-blue-100 border-blue-700 text-blue-950"
+                          : "bg-red-100 border-red-700 text-red-950"
+                      }`}
+                    >
+                      {col.name}: {d >= 0 ? `+${d}` : d} {note ? `(${note})` : ""}
+                    </div>
+                    {toArray(col.words).map((w, wIdx) => {
+                      const st = stat.statuses[wIdx];
+                      const isPicked = selected && selected.pIdx === pIdx && selected.wIdx === wIdx;
+                      const cls = isPicked
+                        ? "bg-amber-400 border-amber-950 text-amber-950"
+                        : st === "unique"
+                        ? "bg-emerald-200 border-emerald-700 text-emerald-950"
+                        : st === "collision"
+                        ? "bg-red-200 border-red-700 text-red-950 line-through opacity-80"
+                        : st === "taboo"
+                        ? "bg-orange-200 border-orange-700 text-orange-950 line-through opacity-75"
+                        : "bg-slate-200 border-slate-500 text-slate-600 line-through";
+                      return (
+                        <button
+                          key={wIdx}
+                          type="button"
+                          onClick={() => handleDuelTap(pIdx, wIdx, w, st)}
+                          className={`w-full py-2 px-1.5 rounded-xl border-2 text-xs font-bold flex items-center justify-between gap-1 ${cls}`}
+                        >
+                          <span className="truncate">{w}</span>
+                          <span className="text-[10px] font-black shrink-0 no-underline">
+                            {st === "unique" ? "+1" : st === "collision" ? "💥" : st === "taboo" ? "T" : "✗"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={onApproveDuel}
+              className="w-full py-3.5 rounded-2xl bg-emerald-400 btn-3d font-display font-bold text-base leading-tight"
+            >
+              ZATWIERDŹ ({deltaA >= 0 ? `+${deltaA}` : deltaA} : {deltaB >= 0 ? `+${deltaB}` : deltaB}) → RUSZ PIONKI
+            </button>
+          </>
+        ) : (
+          <div className="text-center py-4 space-y-2.5">
+            <h2 className="text-xl font-display font-bold">Ustalcie wynik razem!</h2>
+            <p className="text-sm font-bold text-amber-800">
+              Spójrzcie na ekran TV. <b>{judgeName} (Niebieski ⚖)</b> może odrzucić bezsensowne słowa i zatwierdza ruch obu pionków!
+            </p>
+            <div className="flex justify-center gap-2 text-xs font-black">
+              <span className="px-3 py-1 rounded-xl bg-blue-100 border border-blue-700 text-blue-950">
+                {playerA.name}: {deltaA >= 0 ? `+${deltaA}` : deltaA}
+              </span>
+              <span className="px-3 py-1 rounded-xl bg-red-100 border border-red-700 text-red-950">
+                {playerB.name}: {deltaB >= 0 ? `+${deltaB}` : deltaB}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {me.isHost && (
+          <button
+            type="button"
+            onClick={onReturnToLobby}
+            className="w-full text-xs font-bold text-amber-800 underline flex items-center justify-center gap-1 pt-1"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Wróć do Lobby
+          </button>
+        )}
+      </div>
     );
   }
 
@@ -345,7 +581,7 @@ export default function PhoneJudgeView({
       {isJudge ? (
         <>
           <div className="text-center">
-            <h2 className="text-xl font-display font-bold">Panel Sędziego</h2>
+            <h2 className="text-xl font-display font-bold">⚖ Panel Sędziego</h2>
             <p className="text-xs font-bold text-amber-800">
               Kliknij dwa pasujące słowa z różnych kolumn, aby je spiąć.
             </p>

@@ -45,6 +45,10 @@ export default function PhoneLobbyView({
   roomHasPro,
   playerHasPro,
   authUser,
+  isDuel = false,
+  seriesWins = {},
+  onResetSeries,
+  onChangeGameMode,
   onChangeMap,
   onToggleBetaPro,
   onOpenPro,
@@ -162,11 +166,74 @@ export default function PhoneLobbyView({
           {isSpectator ? "Jesteś na Widowni!" : "Jesteś w Lobby"}
         </div>
         <h2 className="text-2xl font-display font-bold">
-          {isSpectator ? "Szykuj się na show!" : "Przygotujcie drużynę!"}
+          {isSpectator ? "Szykuj się na show!" : isDuel ? "Pojedynek 1v1 (Unikat)" : "Przygotujcie drużynę!"}
         </h2>
       </div>
 
+      {/* PRZEŁĄCZNIK TRYBU GRY (najważniejszy wybór na samej górze — maksymalnie prosto!) */}
+      {me.isHost ? (
+        <div className="bg-amber-50 border-2 border-amber-950 rounded-2xl p-2 space-y-2 shadow-[0_3px_0_#78350F]">
+          <div className="text-[11px] font-black uppercase tracking-wider text-amber-900 text-center">
+            Wybierz tryb gry
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onChangeGameMode?.("teams")}
+              className={`py-2 px-2 rounded-xl border-2 text-xs font-black transition ${
+                !isDuel
+                  ? "bg-amber-400 border-amber-950 shadow-[0_2px_0_#78350F]"
+                  : "bg-white border-amber-900/35 text-amber-900/80"
+              }`}
+            >
+              👥 Drużyny (4+ os.)
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeGameMode?.("duel_1v1")}
+              className={`py-2 px-2 rounded-xl border-2 text-xs font-black transition ${
+                isDuel
+                  ? "bg-rose-400 text-white border-amber-950 shadow-[0_2px_0_#78350F]"
+                  : "bg-white border-amber-900/35 text-amber-900/80"
+              }`}
+            >
+              ⚔️ 1v1 Unikat (2 os.)
+            </button>
+          </div>
+          <p className="text-[11px] font-bold text-amber-900 text-center leading-snug">
+            {isDuel
+              ? "Obaj piszecie naraz! Takie samo słowo = 0 pkt. Każdy idzie o tyle pól, ile zdobędzie unikatów (mapa Klasyczna 1v1)."
+              : "Wspólne słowa drużyny = +1 pkt. Dobierzcie się po 2–3 osoby."}
+          </p>
+        </div>
+      ) : (
+        <div className={`rounded-2xl border-2 border-amber-950 px-3 py-2 text-center text-xs font-black ${
+          isDuel ? "bg-rose-100 text-amber-950" : "bg-sky-100 text-sky-950"
+        }`}>
+          {isDuel
+            ? "⚔️ Tryb: POJEDYNEK 1v1 — pisz INACZEJ niż rywal!"
+            : "👥 Tryb: DRUŻYNY — szukacie wspólnych słów!"}
+        </div>
+      )}
+
+      {/* Prosta ściąga kto sędziuje + wynik serii */}
+      {!isSpectator && (
+        <div className="bg-blue-50 border-2 border-blue-700/50 rounded-2xl px-3 py-2 text-[11px] font-bold text-blue-950 flex items-center justify-between gap-2">
+          <span>
+            {me.team === "blue"
+              ? "⚖ Jesteś Sędzią — po rundzie zatwierdzasz sporne słowa."
+              : "⚖ Sędzia: gracz Niebieski (zatwierdza wynik po rundzie)."}
+          </span>
+          {((seriesWins.blue || 0) > 0 || (seriesWins.red || 0) > 0) && (
+            <span className="px-2 py-0.5 rounded-lg bg-white border border-blue-900 font-black shrink-0">
+              {seriesWins.blue || 0}:{seriesWins.red || 0}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Baner Dopasowani PRO */}
+      {!isDuel && (
       <button
         type="button"
         onClick={onOpenPro}
@@ -190,6 +257,7 @@ export default function PhoneLobbyView({
           {FREE_PRO_PROMO ? "0 zł · BETA" : roomHasPro ? "Szczegóły" : "9 zł / 34 zł"}
         </span>
       </button>
+      )}
 
       {/* PERSONALIZACJA DRUŻYNY */}
       {!isSpectator && myTeamMeta && (
@@ -418,7 +486,8 @@ export default function PhoneLobbyView({
         </div>
       )}
 
-      {/* WŁASNE TAJNE HASŁA */}
+      {/* WŁASNE TAJNE HASŁA (w 1v1 ukryte, żeby nie przytłaczać) */}
+      {!isDuel && (
       <div className="bg-purple-50/90 border-2 border-purple-900/45 rounded-2xl p-3 space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-black uppercase tracking-wider text-purple-950 flex items-center gap-1">
@@ -473,9 +542,13 @@ export default function PhoneLobbyView({
         )}
       </div>
 
+      )}
+
       {/* USTAWIENIA HOSTA: WYBÓR PLANSZY + PACZEK + CZASU + KICK */}
       {me.isHost && (
         <div className="space-y-3 pt-2 border-t-2 border-amber-200">
+          {!isDuel && (
+          <>
           {/* Wybór mapy (Klasyczna Free / Zamek Tajemnic PRO / 3 Wkrótce!) */}
           <div className="space-y-1.5">
             <div className="text-[11px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1">
@@ -550,7 +623,7 @@ export default function PhoneLobbyView({
                     vibrate(10);
                     setPackInfo(
                       pk.ready
-                        ? "Aktywna baza: 300 słów, 30 Tabu i 96 obrazków."
+                        ? "Aktywna baza: 400 słów, 40 Tabu i 96 obrazków."
                         : `Paczka „${pk.name}” wejdzie w kolejnej aktualizacji (Paczka 2)!`
                     );
                   }}
@@ -570,6 +643,15 @@ export default function PhoneLobbyView({
               </div>
             )}
           </div>
+
+          </>
+          )}
+
+          {isDuel && (
+            <div className="px-3 py-2 rounded-xl bg-amber-100 border border-amber-400 text-[11px] font-bold text-amber-950">
+              🗺️ Mapa: <b>Klasyczna 1v1</b> (28 pól — bez Bitwy i Cofania, limity 4–6 słów).
+            </div>
+          )}
 
           <div>
             <div className="text-[11px] font-black uppercase tracking-wider text-amber-900 mb-1.5 flex items-center gap-1">
@@ -595,6 +677,7 @@ export default function PhoneLobbyView({
           </div>
 
           <div className="space-y-1.5">
+            {!isDuel && (
             <label className="flex items-center justify-between gap-2 bg-sky-50 px-3 py-2 rounded-xl border-2 border-sky-800/40 cursor-pointer">
               <span className="text-xs font-black flex items-center gap-1.5 text-sky-950">
                 <Flame className="w-4 h-4 text-sky-700 shrink-0" /> 1. runda na rozgrzewkę (bez ruchu)
@@ -609,6 +692,7 @@ export default function PhoneLobbyView({
                 className="w-5 h-5 accent-sky-600 shrink-0"
               />
             </label>
+            )}
 
             <label className="flex items-center justify-between gap-2 bg-emerald-50 px-3 py-2 rounded-xl border-2 border-emerald-800/40 cursor-pointer">
               <span className="text-xs font-black flex items-center gap-1.5 text-emerald-950">
@@ -690,12 +774,22 @@ export default function PhoneLobbyView({
             </div>
           )}
 
+          {((seriesWins.blue || 0) > 0 || (seriesWins.red || 0) > 0) && onResetSeries && (
+            <button
+              type="button"
+              onClick={onResetSeries}
+              className="w-full py-2 rounded-xl bg-amber-100 border-2 border-amber-900/40 text-xs font-black text-amber-900"
+            >
+              Wyzeruj wynik serii ({seriesWins.blue || 0}:{seriesWins.red || 0})
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onStartMatch}
             className="w-full py-4 rounded-2xl bg-gradient-to-b from-emerald-300 to-emerald-400 btn-3d font-display font-bold text-2xl flex items-center justify-center gap-2"
           >
-            <Play className="w-6 h-6" /> START GRY
+            <Play className="w-6 h-6" /> {isDuel ? "START POJEDYNKU 1v1" : "START GRY"}
           </button>
         </div>
       )}
