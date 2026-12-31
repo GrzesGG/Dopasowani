@@ -57,6 +57,7 @@ import {
   getClairvoyantLeader,
   computeEndgameAwards,
   computeDuelBreakdown,
+  computeCoverShotBreakdown,
 } from "../utils/gameEngine";
 import { shareOrDownloadRecapCard } from "../utils/recapCard";
 import {
@@ -627,7 +628,7 @@ export default function TvGameScreens({
                       <>
                         <span><b>1.</b> Obaj wpisujecie skojarzenia</span>
                         <span><b>2.</b> Takie samo słowo = <b>0 pkt (Zderzenie)</b></span>
-                        <span><b>3.</b> Każdy idzie o swoje unikaty! (⚖ Sędzia: Niebieski)</span>
+                        <span><b>3.</b> Nadawca pisze skojarzenia, Strzelec celuje w 1 pewniaka!</span>
                       </>
                     ) : (
                       <>
@@ -1122,7 +1123,54 @@ export default function TvGameScreens({
         {/* === EKRAN 3B: WYNIKI BITWY WSZYSTKICH (OBSŁUGA 2 ORAZ 3 GRACZY W DRUŻYNIE!) === */}
 
         {/* === EKRAN 3C: WERYFIKACJA POJEDYNKU 1v1 („UNIKAT”) === */}
-        {room.phase === "DUEL_JUDGE" && (() => {
+
+        {room.phase === "DUEL_JUDGE" && currentTurn?.duelVariant === "cover_shot" && currentTurn?.coverShotState && (() => {
+          const cs = currentTurn.coverShotState;
+          const forb = currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
+          const bd = computeCoverShotBreakdown(cs, forb, currentTurn.tileType);
+          return (
+            <div className="w-full max-w-5xl h-full game-panel rounded-3xl p-5 flex flex-col gap-4 overflow-hidden">
+              <div className="flex items-center justify-between border-b-2 border-amber-200 pb-3 flex-wrap gap-2">
+                <h2 className="text-2xl md:text-3xl font-display font-bold">
+                  ⚔️ 1v1: ZASŁONA I STRZAŁ
+                </h2>
+                <PromptMiniCard prompt={currentTurn.prompt} tileType={currentTurn.tileType} />
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1 min-h-0">
+                <div className="rounded-3xl border-4 border-amber-950 bg-blue-50 p-4 flex flex-col gap-2">
+                  <div className="flex justify-between items-center font-display font-bold text-xl">
+                    <span>🛡️ Nadawca: {bd.sender.name}</span>
+                    <span className="px-3 py-1 rounded-xl bg-white border-2 border-amber-950">+{bd.senderDelta}</span>
+                  </div>
+                  <div className="flex-1 overflow-y-auto space-y-1.5">
+                    {bd.senderWords.map((w, i) => (
+                      <div key={i} className="px-3 py-1.5 rounded-xl bg-white border-2 border-amber-900/50 font-bold">
+                        {i + 1}. {w}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="rounded-3xl border-4 border-amber-950 bg-rose-50 p-4 flex flex-col flex-col justify-between gap-3">
+                  <div className="flex justify-between items-center font-display font-bold text-xl">
+                    <span>🎯 Strzelec: {bd.shooter.name}</span>
+                    <span className="px-3 py-1 rounded-xl bg-white border-2 border-amber-950">+{bd.shooterDelta}</span>
+                  </div>
+                  <div className="p-5 rounded-2xl bg-white border-[3px] border-amber-950 text-center space-y-2 my-auto">
+                    <div className="text-xs font-black uppercase text-amber-800">Oddany strzał</div>
+                    <div className="text-3xl md:text-4xl font-display font-bold text-amber-950">
+                      {bd.shotWord || "—"}
+                    </div>
+                    <div className={`text-lg font-black ${bd.hit ? "text-rose-600" : "text-emerald-700"}`}>
+                      {bd.hit ? "🎯 PRZECHWYCONO!" : "🛡️ ZASŁONA UTRZYMANA (+2 blef)"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {room.phase === "DUEL_JUDGE" && currentTurn?.duelVariant !== "cover_shot" && (() => {
           const ds = currentTurn.duelState || {};
           const forb = currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
           const hostTid = currentTurn.hostTeamId || currentTurn.teamId || "blue";

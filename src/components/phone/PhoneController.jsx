@@ -31,6 +31,7 @@ import {
   buildStartMatchPatch,
   buildApproveJudgePatch,
   buildApproveDuelPatch,
+  buildApproveCoverShotPatch,
   buildApplyBattleResultsPatch,
   buildNextTurnPatch,
   buildReturnToLobbyPatch,
@@ -80,6 +81,8 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
   const [selectedAvatar, setSelectedAvatar] = useState("fox");
   const [selectedTeam, setSelectedTeam] = useState("blue");
   const [inputWord, setInputWord] = useState("");
+  const [shotWord, setShotWord] = useState("");
+  const [tabooCall, setTabooCall] = useState(false);
   const [inputError, setInputError] = useState("");
   const [judgeError, setJudgeError] = useState("");
   const [secondsLeft, setSecondsLeft] = useState(0);
@@ -663,8 +666,26 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
     update(ref(db, `rooms/${roomCode}/currentTurn/duelState`), { collisions: curCols }).catch(() => {});
   }
 
+  function toggleCoverReject(wIdx) {
+    const key = `0_${wIdx}`;
+    const cur = currentTurn.coverShotState?.rejected?.[key];
+    update(ref(db, `rooms/${roomCode}/currentTurn/coverShotState/rejected`), {
+      [key]: cur ? null : true,
+    }).catch(() => {});
+  }
+
+  function setCoverForceResult(mode) {
+    update(ref(db, `rooms/${roomCode}/currentTurn/coverShotState`), {
+      forceHit: mode === "hit",
+      forceMiss: mode === "miss",
+    }).catch(() => {});
+  }
+
   function approveDuelAndMove() {
-    const patch = buildApproveDuelPatch(room, KLASYCZNA_1V1_TILES);
+    const isCover = currentTurn?.duelVariant === "cover_shot" && !!currentTurn?.coverShotState;
+    const patch = isCover
+      ? buildApproveCoverShotPatch(room, KLASYCZNA_1V1_TILES)
+      : buildApproveDuelPatch(room, KLASYCZNA_1V1_TILES);
     if (!patch) return;
     vibrate([20, 20, 20]);
     update(ref(db, `rooms/${roomCode}`), patch).catch(() => {});
@@ -1448,6 +1469,21 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
             totalRoundSec={totalRoundSec}
             inputWord={inputWord}
             setInputWord={setInputWord}
+            shotWord={shotWord}
+            setShotWord={(val) => {
+              setShotWord(val);
+              if (playerId) {
+                update(ref(db, `rooms/${roomCode}/players/${playerId}`), { shotWord: val }).catch(() => {});
+              }
+            }}
+            tabooCall={tabooCall}
+            onToggleTabooCall={() => {
+              const next = !tabooCall;
+              setTabooCall(next);
+              if (playerId) {
+                update(ref(db, `rooms/${roomCode}/players/${playerId}`), { tabooCall: next }).catch(() => {});
+              }
+            }}
             inputError={inputError}
             inputRef={inputRef}
             wordListRef={wordListRef}
@@ -1486,6 +1522,8 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
             onLinkDuelCollision={linkDuelCollision}
             onRemoveDuelCollision={removeDuelCollision}
             onApproveDuel={approveDuelAndMove}
+            onToggleCoverReject={toggleCoverReject}
+            onSetCoverForceResult={setCoverForceResult}
             onApplyBattleResults={applyBattleResultsAsJudge}
             isClairvoyantVip={isClairvoyantVip}
             reactionCooldown={reactionCooldown}

@@ -30,6 +30,7 @@ import {
 } from "../utils/sound";
 import {
   buildFinishInputPatch,
+  buildFinishCoverShotPatch,
   buildFinishBattlePatch,
   buildNextTurnPatch,
   buildReturnToLobbyPatch,
@@ -1202,6 +1203,12 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
   }, [room?.phase, room?.paused, room?.players, room?.currentTurn?.wordLimit, room?.currentTurn?.endsAt]);
 
   function finishInputPhase(currentRoom) {
+    if (currentRoom?.phase === "DUEL_INPUT" && currentRoom?.currentTurn?.duelVariant === "cover_shot") {
+      const { patch } = buildFinishCoverShotPatch(currentRoom);
+      playSfx("match", sfxMutedRef.current);
+      update(ref(db, `rooms/${roomCode}`), patch);
+      return;
+    }
     const { pairsCount, patch } = buildFinishInputPatch(currentRoom);
     if (pairsCount > 0) playSfx("match", sfxMutedRef.current);
     update(ref(db, `rooms/${roomCode}`), patch);

@@ -29,6 +29,8 @@ export default function PhoneJudgeView({
   onLinkDuelCollision,
   onRemoveDuelCollision,
   onApproveDuel,
+  onToggleCoverReject,
+  onSetCoverForceResult,
   onApplyBattleResults,
   isClairvoyantVip,
   reactionCooldown,
@@ -188,6 +190,87 @@ export default function PhoneJudgeView({
     );
   }
 
+
+
+  if (mode === "DUEL_JUDGE" && currentTurn?.duelVariant === "cover_shot" && currentTurn?.coverShotState) {
+    const cs = currentTurn.coverShotState;
+    const bd = computeCoverShotBreakdown(cs, forbidden, currentTurn.tileType);
+    return (
+      <div className="game-card-3d rounded-3xl p-4 space-y-3 my-auto">
+        <div className="flex justify-center">
+          <PromptMiniCard prompt={currentTurn.prompt} tileType={currentTurn.tileType} compact />
+        </div>
+        <div className="text-center space-y-1">
+          <div className="text-xs font-black uppercase text-amber-900">
+            🛡️ Zasłona i Strzał — wynik rundy
+          </div>
+          <div className="text-sm font-bold text-amber-950">
+            Strzał <b>{bd.shooter.name}</b>: „{bd.shotWord || "—"}” →{" "}
+            <span className={bd.hit ? "text-rose-700 font-black" : "text-emerald-700 font-black"}>
+              {bd.hit ? "TRAFIONY! 🎯" : "CHYBIONY (Zasłona) 🛡️"}
+            </span>
+          </div>
+        </div>
+
+        {isJudge && (
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onSetCoverForceResult?.("hit")}
+              className={`py-2 rounded-xl border-2 border-amber-950 text-xs font-black ${
+                bd.hit ? "bg-rose-500 text-white" : "bg-white text-amber-950"
+              }`}
+            >
+              🎯 Trafił (+{bd.shooterDelta})
+            </button>
+            <button
+              type="button"
+              onClick={() => onSetCoverForceResult?.("miss")}
+              className={`py-2 rounded-xl border-2 border-amber-950 text-xs font-black ${
+                !bd.hit ? "bg-emerald-400 text-amber-950" : "bg-white text-amber-950"
+              }`}
+            >
+              🛡️ Pudło (+{bd.senderDelta})
+            </button>
+          </div>
+        )}
+
+        <div className="space-y-1 max-h-40 overflow-y-auto">
+          {bd.senderWords.map((w, idx) => {
+            const st = bd.statuses[idx];
+            return (
+              <button
+                key={idx}
+                type="button"
+                disabled={!isJudge}
+                onClick={() => onToggleCoverReject?.(idx)}
+                className={`w-full px-3 py-1.5 rounded-xl border-2 text-xs font-bold flex justify-between ${
+                  st === "rejected"
+                    ? "bg-slate-200 border-slate-500 line-through"
+                    : st === "taboo"
+                    ? "bg-orange-200 border-orange-700 line-through"
+                    : "bg-emerald-100 border-emerald-700"
+                }`}
+              >
+                <span>{idx + 1}. {w}</span>
+                <span>{st === "rejected" ? "✗ 0" : st === "taboo" ? "TABU" : "✓"}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {isJudge && (
+          <button
+            type="button"
+            onClick={onApproveDuel}
+            className="w-full py-3.5 rounded-2xl bg-emerald-400 btn-3d font-display font-bold text-base"
+          >
+            ZATWIERDŹ ({bd.sender.name}: +{bd.senderDelta} · {bd.shooter.name}: +{bd.shooterDelta}) →
+          </button>
+        )}
+      </div>
+    );
+  }
 
   if (mode === "DUEL_JUDGE") {
     const ds = currentTurn.duelState || {};

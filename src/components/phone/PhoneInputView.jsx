@@ -21,6 +21,10 @@ export default function PhoneInputView({
   totalRoundSec,
   inputWord,
   setInputWord,
+  shotWord = "",
+  setShotWord,
+  tabooCall = false,
+  onToggleTabooCall,
   inputError,
   inputRef,
   wordListRef,
@@ -245,9 +249,11 @@ export default function PhoneInputView({
           </div>
         )}
 
-        {room.phase === "DUEL_INPUT" && (
-          <div className="shrink-0 px-2.5 py-1 rounded-xl bg-rose-600 text-white border-2 border-amber-950 text-[11px] font-black text-center">
-            ⚔️ UNIKAT 1v1: pisz INACZEJ niż rywal! (to samo słowo = 0 pkt)
+        {room.phase === "DUEL_INPUT" && currentTurn.duelVariant === "cover_shot" && (
+          <div className="shrink-0 px-2.5 py-1.5 rounded-xl bg-amber-950 text-amber-100 border-2 border-amber-300 text-[11px] font-black text-center">
+            {currentTurn.senderTeamId === me.team
+              ? "🛡️ NADAWCA: wpisz skojarzenia — rywal próbuje przechwycić 1 pewniaka!"
+              : "🎯 STRZELEC: wpisz niżej 1 „pewniaka”, którego spodziewasz się u rywala!"}
           </div>
         )}
         {currentTurn.roundTimeOverride === 20 && (
@@ -332,6 +338,30 @@ export default function PhoneInputView({
           })}
         </div>
       </div>
+
+      {room.phase === "DUEL_INPUT" && currentTurn.duelVariant === "cover_shot" && currentTurn.senderTeamId !== me.team && (
+        <div className="game-card-3d rounded-2xl p-3 space-y-2.5 bg-rose-50 border-[3px] border-amber-950">
+          <div className="text-xs font-black uppercase text-rose-900 text-center">
+            🎯 Twój Strzał (przechwyt)
+          </div>
+          <input
+            type="text"
+            value={shotWord}
+            onChange={(e) => setShotWord?.(e.target.value)}
+            placeholder="Wpisz 1 słowo, które wpisze Nadawca…"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-amber-950 font-bold text-sm"
+          />
+          <button
+            type="button"
+            onClick={() => onToggleTabooCall?.()}
+            className={`w-full py-2 rounded-xl border-2 border-amber-950 text-xs font-black ${
+              tabooCall ? "bg-orange-500 text-white" : "bg-white text-amber-950"
+            }`}
+          >
+            {tabooCall ? "🚫 Ryzyko Tabu: WŁ. (+1 bonus)" : "🚫 Obstw: Nadawca użyje Tabu"}
+          </button>
+        </div>
+      )}
 
       {/* Czysty pasek wpisywania — tylko pole tekstowe i Wyślij (zero przypadkowego kliknięcia „Gotowe”!) */}
       <div className="shrink-0 space-y-1">
