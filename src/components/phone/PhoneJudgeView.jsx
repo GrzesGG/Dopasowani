@@ -3,7 +3,7 @@ import { ref, update } from "firebase/database";
 import { Unlink, RotateCcw, Link2, Sparkles, Check } from "lucide-react";
 import { db } from "../../firebase";
 import { toArray, isWordForbidden, findNearMatches } from "../../gameData";
-import { getMatchedIndexSets, getPairDisplayLabel, computeDuelBreakdown } from "../../utils/gameEngine";
+import { getMatchedIndexSets, getPairDisplayLabel, computeDuelBreakdown, computeCoverShotBreakdown } from "../../utils/gameEngine";
 import { vibrate } from "../../utils/sound";
 import { PromptMiniCard, ReactionSenderBar } from "../CommonUI";
 

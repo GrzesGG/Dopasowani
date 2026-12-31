@@ -15,7 +15,7 @@ import {
 import { auth } from "../firebase";
 import { isMobileDevice, isUserAdmin, toPlainUser, FREE_PRO_PROMO } from "../utils/storage";
 import { unlockAudio, playSfx } from "../utils/sound";
-import { GameLogo, StageBackdrop, MobileStageBackdrop } from "./CommonUI";
+import { GameLogo, StageBackdrop, MobileStageBackdrop, BuildBadge } from "./CommonUI";
 import AdminLoginModal from "./AdminLoginModal";
 
 const STEPS = [

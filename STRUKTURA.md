@@ -1,4 +1,4 @@
-# Struktura projektu Dopasowani — Zamek Tajemnic 2.0 + 1v1 Zasłona i Strzał (v3.3)
+# Struktura projektu Dopasowani — Zamek Tajemnic 2.0 + 1v1 Zasłona i Strzał (v3.4)
 
 ## Najważniejsze funkcje
 - **Tryb Drużynowy (4+ os., 2–3 os. w drużynie):**
@@ -11,4 +11,4 @@
   - Trafiony strzał = przechwyt (`+2` dla Strzelca, `+1` ekstra za zakład Tabu; Nadawca dostaje za pozostałe ważne słowa). Pudło = zasłona utrzymana (`validCount + 2` bonus za blef dla Nadawcy przy min. 1 ważnym słowie; Strzelec `0` lub `+2` za zakład Tabu). Na `FAST` punkty `×2`.
   - Modyfikatory Gospodarza pola (`SHORTCUT` +2, `TRAP` -2, `VA_BANQUE` +2/-1).
   - Sędzia: zawsze gracz **Niebieski** (`blue`).
-  - Znacznik wersji `APP_VERSION` (`v3.3-zaslona-fix`) widoczny w prawym dolnym rogu na ekranach TV, telefonu, dołączania i startowym.
+  - Znacznik wersji `APP_VERSION` (`v3.4-imports-fix`) widoczny w prawym dolnym rogu na ekranach TV, telefonu, dołączania i startowym.

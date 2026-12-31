@@ -44,7 +44,7 @@ import {
   ZAMEK_ARROWS,
 } from "../gameData";
 import { safeStorageRemove } from "../utils/storage";
-import { SmartAsset, PawnVisual, TeamPhotoMedallion, QrOverlayModal, FloatingReactionsLayer, getPawnOffset } from "./CommonUI";
+import { SmartAsset, PawnVisual, TeamPhotoMedallion, QrOverlayModal, FloatingReactionsLayer, BuildBadge, getPawnOffset } from "./CommonUI";
 import ChaosRouletteModal from "./ChaosRouletteModal";
 import TurntableRouletteModal from "./TurntableRouletteModal";
 

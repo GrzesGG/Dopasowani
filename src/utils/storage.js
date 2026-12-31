@@ -1,6 +1,6 @@
 import { ADMIN_EMAIL } from "../firebase";
 
-export const APP_VERSION = "v3.3-zaslona-fix";
+export const APP_VERSION = "v3.4-imports-fix";
 
 export function safeStorageGet(kind, key) {
   try {
