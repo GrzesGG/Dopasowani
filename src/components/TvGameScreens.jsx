@@ -404,8 +404,34 @@ export default function TvGameScreens({
         {/* === EKRAN 2: LOBBY NA SCENIE (POLAROIDY + AWATARY + 2-3 OS. + WIDZOWIE + WŁASNE HASŁA) === */}
         {room.phase === "LOBBY" && (
           <div className="w-full max-w-6xl max-h-full flex flex-col gap-3">
-            <div className="shrink-0 flex items-center justify-center">
+            <div className="shrink-0 flex flex-wrap items-center justify-center gap-4">
               <GameLogo size="sm" />
+              {onChangeGameMode && (
+                <div className="flex items-center gap-1.5 bg-amber-950/90 border-[3px] border-amber-300 rounded-2xl p-1.5 shadow-[0_5px_0_#451A03]">
+                  <button
+                    type="button"
+                    onClick={() => onChangeGameMode("teams")}
+                    className={`px-4 py-2 rounded-xl font-display font-bold text-sm md:text-base transition cursor-pointer ${
+                      !isDuel
+                        ? "bg-amber-400 text-amber-950 shadow-[0_3px_0_#78350F]"
+                        : "text-amber-100 hover:bg-white/10"
+                    }`}
+                  >
+                    👥 DRUŻYNY (4+ os.)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeGameMode("duel_1v1")}
+                    className={`px-4 py-2 rounded-xl font-display font-bold text-sm md:text-base transition cursor-pointer ${
+                      isDuel
+                        ? "bg-rose-500 text-white shadow-[0_3px_0_#78350F]"
+                        : "text-amber-100 hover:bg-white/10"
+                    }`}
+                  >
+                    ⚔️ POJEDYNEK 1v1 (2 os.)
+                  </button>
+                </div>
+              )}
             </div>
 
             {isLocalhost && (

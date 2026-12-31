@@ -92,11 +92,43 @@ export default function PhoneJoinView({
               </span>
             )}
           </div>
-          <div className={`px-3 py-1 rounded-full border-2 border-amber-950 text-[11px] font-black ${
-            isDuel ? "bg-rose-200 text-amber-950" : "bg-sky-100 text-sky-950"
-          }`}>
-            {isDuel ? "⚔️ Tryb: POJEDYNEK 1v1 (2 graczy · Unikat)" : "👥 Tryb: DRUŻYNY (2–3 os. w drużynie)"}
-          </div>
+          {isLobby && onChangeGameMode ? (
+            <div className="w-full bg-amber-100 border-[2.5px] border-amber-950 rounded-2xl p-1.5 shadow-[0_3px_0_#78350F] space-y-1">
+              <div className="text-[10px] font-black uppercase tracking-wider text-amber-900 text-center">
+                Wybierz tryb gry
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onChangeGameMode("teams")}
+                  className={`py-2 px-2 rounded-xl border-2 text-xs font-black transition ${
+                    !isDuel
+                      ? "bg-amber-400 text-amber-950 border-amber-950 shadow-[0_2px_0_#78350F]"
+                      : "bg-white/80 text-amber-900 border-amber-900/30"
+                  }`}
+                >
+                  👥 DRUŻYNY (4+)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeGameMode("duel_1v1")}
+                  className={`py-2 px-2 rounded-xl border-2 text-xs font-black transition ${
+                    isDuel
+                      ? "bg-rose-500 text-white border-amber-950 shadow-[0_2px_0_#78350F]"
+                      : "bg-white/80 text-amber-900 border-amber-900/30"
+                  }`}
+                >
+                  ⚔️ 1v1 UNIKAT
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className={`px-3 py-1 rounded-full border-2 border-amber-950 text-[11px] font-black ${
+              isDuel ? "bg-rose-200 text-amber-950" : "bg-sky-100 text-sky-950"
+            }`}>
+              {isDuel ? "⚔️ Tryb: POJEDYNEK 1v1 (2 graczy · Unikat)" : "👥 Tryb: DRUŻYNY (2–3 os. w drużynie)"}
+            </div>
+          )}
           {FREE_PRO_PROMO && (
             <div className="px-3 py-0.5 rounded-full bg-emerald-100 border border-emerald-700 text-emerald-950 text-[11px] font-black">
               🎉 Wersja PRO jest tymczasowo DARMOWA!
