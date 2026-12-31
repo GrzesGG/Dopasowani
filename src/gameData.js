@@ -1,17 +1,60 @@
 export const TEAMS_META = [
-  { id: "blue", name: "Niebiescy", hex: "#2563EB", light: "#DBEAFE", filter: "hue-rotate(0deg)" },
-  { id: "red", name: "Czerwoni", hex: "#DC2626", light: "#FEE2E2", filter: "hue-rotate(140deg) saturate(1.2)" },
-  { id: "green", name: "Zieloni", hex: "#16A34A", light: "#DCFCE7", filter: "hue-rotate(-95deg) saturate(1.1)" },
-  { id: "yellow", name: "Żółci", hex: "#CA8A04", light: "#FEF9C3", filter: "hue-rotate(-165deg) brightness(1.15)" },
-  { id: "purple", name: "Fioletowi", hex: "#9333EA", light: "#F3E8FF", filter: "hue-rotate(55deg)" },
-  { id: "orange", name: "Pomarańczowi", hex: "#EA580C", light: "#FFEDD5", filter: "hue-rotate(175deg) saturate(1.3)" },
+  {
+    id: "blue",
+    name: "Niebiescy",
+    hex: "#2563EB",
+    light: "#DBEAFE",
+    defaultPawnId: "klasyczny",
+    filter: "hue-rotate(0deg)",
+  },
+  {
+    id: "red",
+    name: "Czerwoni",
+    hex: "#DC2626",
+    light: "#FEE2E2",
+    defaultPawnId: "odkrywca",
+    filter: "hue-rotate(138deg) saturate(1.25) brightness(1.02)",
+  },
+  {
+    id: "green",
+    name: "Zieloni",
+    hex: "#16A34A",
+    light: "#DCFCE7",
+    defaultPawnId: "kot",
+    filter: "hue-rotate(-96deg) saturate(1.12) brightness(1.04)",
+  },
+  {
+    id: "yellow",
+    name: "Żółci",
+    hex: "#CA8A04",
+    light: "#FEF9C3",
+    defaultPawnId: "astronauta",
+    filter: "hue-rotate(-172deg) saturate(1.35) brightness(1.28)",
+  },
+  {
+    id: "purple",
+    name: "Fioletowi",
+    hex: "#9333EA",
+    light: "#F3E8FF",
+    defaultPawnId: "czarodziej",
+    filter: "hue-rotate(56deg) saturate(1.08)",
+  },
+  {
+    id: "orange",
+    name: "Pomarańczowi",
+    hex: "#EA580C",
+    light: "#FFEDD5",
+    defaultPawnId: "robot",
+    filter: "hue-rotate(168deg) saturate(1.35) brightness(1.12)",
+  },
 ];
 
 export const PAWNS_CATALOG = [
+  // === 6 DARMOWYCH PIONKÓW (barwione pod kolor drużyny) ===
   {
     id: "klasyczny",
     name: "Klasyczny",
-    subtitle: "Standardowy pionek planszowy",
+    subtitle: "Lakierowany klasyk",
     assetBase: "/assets/pionek_klasyczny",
     useFilter: true,
     premium: false,
@@ -19,24 +62,167 @@ export const PAWNS_CATALOG = [
   {
     id: "odkrywca",
     name: "Odkrywca",
-    subtitle: "Pionek przygodowy",
-    assetBase: "/assets/pionek",
+    subtitle: "W kapeluszu i z plecakiem",
+    assetBase: "/assets/pionek_odkrywca",
     useFilter: true,
     premium: false,
   },
   {
     id: "astronauta",
     name: "Astronauta",
-    subtitle: "Premium (wkrótce)",
+    subtitle: "Kosmiczny podróżnik",
     assetBase: "/assets/pionek_astronauta",
     useFilter: true,
+    premium: false,
+  },
+  {
+    id: "robot",
+    name: "Robot",
+    subtitle: "Retro cyborg",
+    assetBase: "/assets/pionek_robot",
+    useFilter: true,
+    premium: false,
+  },
+  {
+    id: "kot",
+    name: "Kot",
+    subtitle: "Mruczący strateg",
+    assetBase: "/assets/pionek_kot",
+    useFilter: true,
+    premium: false,
+  },
+  {
+    id: "czarodziej",
+    name: "Czarodziej",
+    subtitle: "Mistrz telepatii",
+    assetBase: "/assets/pionek_czarodziej",
+    useFilter: true,
+    premium: false,
+  },
+
+  // === 6 EKSKLUZYWNYCH PIONKÓW PRO (pełny kolor + neutralna podstawka!) ===
+  {
+    id: "smok",
+    name: "Smok",
+    subtitle: "Strażnik Zamku PRO",
+    assetBase: "/assets/pionek_smok",
+    useFilter: false,
     premium: true,
+    fx: "glow_green",
+  },
+  {
+    id: "duch",
+    name: "Duch",
+    subtitle: "Lewituje nad planszą!",
+    assetBase: "/assets/pionek_duch",
+    useFilter: false,
+    premium: true,
+    fx: "float",
+  },
+  {
+    id: "rycerz",
+    name: "Rycerz",
+    subtitle: "W lśniącej zbroi PRO",
+    assetBase: "/assets/pionek_rycerz",
+    useFilter: false,
+    premium: true,
+  },
+  {
+    id: "mozg",
+    name: "Mózg 3D",
+    subtitle: "Telepatia wysokich napięć",
+    assetBase: "/assets/pionek_mozg",
+    useFilter: false,
+    premium: true,
+    fx: "pulse",
+  },
+  {
+    id: "pirat",
+    name: "Pirat",
+    subtitle: "Kapitan Wulkanu PRO",
+    assetBase: "/assets/pionek_pirat",
+    useFilter: false,
+    premium: true,
+  },
+  {
+    id: "korona",
+    name: "Korona",
+    subtitle: "Królewski pionek PRO",
+    assetBase: "/assets/pionek_korona",
+    useFilter: false,
+    premium: true,
+    fx: "glow_gold",
+  },
+
+  // === 2 PRYWATNE PIONKI (przypisane WYŁĄCZNIE do konta właściciela!) ===
+  {
+    id: "sharpei",
+    name: "Shar-Pei",
+    subtitle: "Twój prywatny pionek",
+    assetBase: "/assets/pionek_sharpei",
+    useFilter: false,
+    premium: false,
+    privateOwnerOnly: true,
+    fx: "glow_gold",
+  },
+  {
+    id: "duet",
+    name: "Nasz Duet",
+    subtitle: "Twój prywatny pionek",
+    assetBase: "/assets/pionek_duet",
+    useFilter: false,
+    premium: false,
+    privateOwnerOnly: true,
+    fx: "glow_gold",
   },
 ];
 
 export function getPawnById(pawnId) {
   return PAWNS_CATALOG.find((p) => p.id === pawnId) || PAWNS_CATALOG[0];
 }
+
+export function getTeamMeta(teamId) {
+  return TEAMS_META.find((t) => t.id === teamId) || TEAMS_META[0];
+}
+
+export const AVATARS_CATALOG = [
+  { id: "fox",     emoji: "🦊", label: "Lis" },
+  { id: "cat",     emoji: "🐱", label: "Kot" },
+  { id: "panda",   emoji: "🐼", label: "Panda" },
+  { id: "lion",    emoji: "🦁", label: "Lew" },
+  { id: "alien",   emoji: "👽", label: "Kosmita" },
+  { id: "robot",   emoji: "🤖", label: "Robot" },
+  { id: "ghost",   emoji: "👻", label: "Duch" },
+  { id: "unicorn", emoji: "🦄", label: "Jednorożec" },
+  { id: "frog",    emoji: "🐸", label: "Żaba" },
+  { id: "owl",     emoji: "🦉", label: "Sowa" },
+  { id: "dino",    emoji: "🦖", label: "Dino" },
+  { id: "penguin", emoji: "🐧", label: "Pingwin" },
+  { id: "octo",    emoji: "🐙", label: "Ośmiornica" },
+  { id: "bee",     emoji: "🐝", label: "Pszczoła" },
+  { id: "wizard",  emoji: "🧙", label: "Mag" },
+  { id: "fire",    emoji: "🔥", label: "Ogień" },
+];
+
+export function getAvatarEmoji(avatarId) {
+  return AVATARS_CATALOG.find((a) => a.id === avatarId)?.emoji || "🦊";
+}
+
+export function getTeamDisplayName(teamId, teamData, playersObj = {}) {
+  const custom = teamData?.customName?.trim();
+  if (custom) return custom;
+  const members = Object.values(playersObj || {}).filter(
+    (p) => p && p.role !== "spectator" && p.team === teamId
+  );
+  if (members.length > 0) {
+    const names = members.map((m) => m.name).filter(Boolean);
+    if (names.length === 1) return names[0];
+    if (names.length === 2) return `${names[0]} & ${names[1]}`;
+    return `${names[0]}, ${names[1]} & ${names[2]}`;
+  }
+  return teamData?.name || getTeamMeta(teamId).name;
+}
+
 
 export const WORD_COUNT_STYLES = {
   5: { bg: "#DBEAFE", color: "#1D4ED8" },
@@ -54,7 +240,13 @@ export const TILE_INFO = {
   TRAP:     { label: "Czarna dziura",    short: "-2",    color: "#B91C1C", bg: "#FEE2E2", desc: "Trafienie 0 lub 1 słowa cofa pionek o 2 pola!" },
   REVERSE:  { label: "Cofanie ruchu",    short: "←",     color: "#BE123C", bg: "#FFE4E6", desc: "Wejście tutaj cofa pionek o tyle pól, ile właśnie zdobyłeś pkt!" },
   BATTLE:   { label: "Bitwa Wszystkich", short: "BITWA", color: "#B45309", bg: "#FDE68A", desc: "W kolejnej turze tej drużyny grają wszyscy naraz! Każda drużyna rusza się za swoje trafienia." },
-  FINISH:   { label: "Meta",             short: "META",  color: "#B45309", bg: "#FCD34D", desc: "Koniec trasy! Wygrana wymaga min. 2 wspólnych słów." },
+  VA_BANQUE:{ label: "Va Banque",        short: "VA B.", color: "#78350F", bg: "#FDE047", desc: "Wszystko albo nic! Trafcie min. 4 wspólne słowa = BONUS +2 pola! Mniej niż 4 = 0 pkt i cofnięcie o 1 pole!" },
+  CHAOS:       { label: "Skrzynia Chaosu",  short: "?",     color: "#7E22CE", bg: "#F5D0FE", desc: "Ruletka 6 zdarzeń: Sabotaż 20s (wszyscy!), 4× Tabu (wszyscy!), Podwójna Stawka ×2 (wszyscy!), Złota Tarcza, Zamiana z liderem lub Podmuch +2!" },
+  TURNTABLE:   { label: "Zwrotnica Mostu",  short: "🧭",    color: "#0E7490", bg: "#CFFAFE", desc: "4+ trafienia = 100% Skrót do Korony! 2–3 trafienia = Ruletka 50/50! 1 trafienie = Pętla Lochów!" },
+  BRIDGE_GATE: { label: "Brama Mostu",      short: "⇄",     color: "#4338CA", bg: "#E0E7FF", desc: "Wejście z mostu do Pętli Lochów — a po pełnym okrążeniu kraty tędy wracasz z powrotem na Zwrotnicę!" },
+  STAIRS_GATE: { label: "Brama Schodów",    short: "🪜5+",  color: "#92400E", bg: "#FEF08A", desc: "Jedyne wyjście schodami pod Koronę! Limit 8 słów: traf min. 5 wspólnych haseł → wbiegasz na górny taras (0–4 = idziesz dalej pętlą do mostu)!" },
+  TRAPDOOR:    { label: "Zapadnia Lochów",  short: "▼",     color: "#991B1B", bg: "#FECACA", desc: "Zatrzymanie tutaj NATYCHMIAST otwiera kratę i wrzuca zjeżdżalnią na pole #2! Chroni tylko Złota Tarcza." },
+  FINISH:      { label: "Meta",             short: "META",  color: "#B45309", bg: "#FCD34D", desc: "Koniec trasy! Na Metę trzeba wejść z dokładną liczbą punktów (nadmiar odbija w tył)." },
 };
 
 export function toArray(val) {
@@ -72,7 +264,25 @@ export function getTileBadge(tile) {
   }
   const info = TILE_INFO[tile.type] || TILE_INFO.NORMAL;
   const compactShort =
-    tile.type === "START" ? "S" : tile.type === "FINISH" ? "★" : tile.type === "TABOO" ? "X" : info.short;
+    tile.type === "START"
+      ? "S"
+      : tile.type === "FINISH"
+      ? "★"
+      : tile.type === "TABOO"
+      ? "X"
+      : tile.type === "CHAOS"
+      ? "?"
+      : tile.type === "TURNTABLE"
+      ? "🧭"
+      : tile.type === "BRIDGE_GATE"
+      ? "⇄"
+      : tile.type === "STAIRS_GATE"
+      ? "5+"
+      : tile.type === "TRAPDOOR"
+      ? "▼"
+      : tile.type === "BATTLE"
+      ? "⚔"
+      : info.short;
   return {
     text: compactShort,
     sub: tile.type === "START" || tile.type === "FINISH" ? null : `${wl} sł.`,
@@ -96,11 +306,14 @@ export function applyBalancedBoardLayout(rawTiles) {
     if (idx === n - 2) {
       type = "TRAP";
       wordLimit = 5;
-    } else if (idx === Math.round(n * 0.26) || idx === Math.round(n * 0.6)) {
+    } else if (idx === Math.round(n * 0.25) || idx === Math.round(n * 0.6)) {
       type = "SHORTCUT";
       wordLimit = 6;
-    } else if (idx === Math.round(n * 0.38) || idx === Math.round(n * 0.78)) {
+    } else if (idx === Math.round(n * 0.39) || idx === Math.round(n * 0.78)) {
       type = "BATTLE";
+      wordLimit = 6;
+    } else if (idx === Math.round(n * 0.33) || idx === Math.round(n * 0.73)) {
+      type = "VA_BANQUE";
       wordLimit = 6;
     } else if (idx === Math.round(n * 0.7)) {
       type = "REVERSE";
@@ -120,85 +333,282 @@ export function applyBalancedBoardLayout(rawTiles) {
   });
 }
 
-// Zapisany układ 25 pól planszy Klasycznej 2.5D (wartości zgodne z Twoim zrzutem;
-// x, y odczytane orientacyjnie — przy pierwszym uruchomieniu automatycznie wczyta też Twoje dokładne zapisy z przeglądarki).
-// Dokładne, zapisane na stałe współrzędne 25 pól dla planszy Klasycznej 2.5D
+// Dokładne, wymierzone współrzędne 28 kamiennych pól na odświeżonej planszy Klasycznej 2.5D
 export const KLASYCZNA_TILES = [
-  { id: 0,  x: 15.7, y: 69.3, type: "START",  wordLimit: 5 },
-  { id: 1,  x: 27.3, y: 67.1, type: "NORMAL", wordLimit: 6 },
-  { id: 2,  x: 36.8, y: 66.6, type: "NORMAL", wordLimit: 7 },
-  { id: 3,  x: 46.5, y: 68.4, type: "NORMAL", wordLimit: 5 },
-  { id: 4,  x: 56.1, y: 70.4, type: "NORMAL", wordLimit: 8 },
-  { id: 5,  x: 65.8, y: 71.6, type: "NORMAL", wordLimit: 6 },
-  { id: 6,  x: 75.4, y: 70.8, type: "NORMAL", wordLimit: 5 },
-  { id: 7,  x: 83.2, y: 63.3, type: "NORMAL", wordLimit: 6 },
-  { id: 8,  x: 83.2, y: 49.6, type: "NORMAL", wordLimit: 7 },
-  { id: 9,  x: 75.8, y: 41.4, type: "NORMAL", wordLimit: 5 },
-  { id: 10, x: 67.0, y: 41.2, type: "NORMAL", wordLimit: 8 },
-  { id: 11, x: 58.5, y: 43.0, type: "NORMAL", wordLimit: 6 },
-  { id: 12, x: 49.9, y: 45.8, type: "NORMAL", wordLimit: 5 },
-  { id: 13, x: 41.3, y: 48.7, type: "NORMAL", wordLimit: 6 },
-  { id: 14, x: 32.5, y: 50.7, type: "NORMAL", wordLimit: 7 },
-  { id: 15, x: 23.5, y: 49.9, type: "NORMAL", wordLimit: 5 },
-  { id: 16, x: 17.0, y: 41.7, type: "NORMAL", wordLimit: 8 },
-  { id: 17, x: 18.4, y: 29.1, type: "NORMAL", wordLimit: 6 },
-  { id: 18, x: 26.4, y: 22.3, type: "NORMAL", wordLimit: 5 },
-  { id: 19, x: 35.2, y: 21.6, type: "NORMAL", wordLimit: 6 },
-  { id: 20, x: 44.3, y: 22.9, type: "NORMAL", wordLimit: 7 },
-  { id: 21, x: 53.0, y: 24.8, type: "NORMAL", wordLimit: 5 },
-  { id: 22, x: 62.0, y: 26.1, type: "NORMAL", wordLimit: 8 },
-  { id: 23, x: 71.1, y: 25.8, type: "NORMAL", wordLimit: 6 },
-  { id: 24, x: 81.7, y: 23.1, type: "FINISH", wordLimit: 6 },
-];;
+  { id: 0,  x: 17.2, y: 77.5, type: "START",    wordLimit: 5 },
+  { id: 1,  x: 25.0, y: 72.6, type: "NORMAL",   wordLimit: 6 },
+  { id: 2,  x: 33.3, y: 71.5, type: "NORMAL",   wordLimit: 7 },
+  { id: 3,  x: 41.4, y: 73.5, type: "TABOO",    wordLimit: 6 },
+  { id: 4,  x: 49.7, y: 76.9, type: "NORMAL",   wordLimit: 5 },
+  { id: 5,  x: 58.1, y: 79.6, type: "FAST",     wordLimit: 5 },
+  { id: 6,  x: 66.6, y: 80.4, type: "NORMAL",   wordLimit: 7 },
+  { id: 7,  x: 74.5, y: 77.2, type: "SHORTCUT", wordLimit: 6 },
+  { id: 8,  x: 81.0, y: 70.5, type: "NORMAL",   wordLimit: 5 },
+  { id: 9,  x: 82.5, y: 60.8, type: "VA_BANQUE",wordLimit: 6 },
+  { id: 10, x: 79.6, y: 51.9, type: "BATTLE",   wordLimit: 6 },
+  { id: 11, x: 73.1, y: 46.4, type: "NORMAL",   wordLimit: 6 },
+  { id: 12, x: 65.5, y: 45.4, type: "TABOO",    wordLimit: 6 },
+  { id: 13, x: 58.3, y: 47.9, type: "TRAP",     wordLimit: 5 },
+  { id: 14, x: 42.1, y: 57.6, type: "FAST",     wordLimit: 5 },
+  { id: 15, x: 34.2, y: 59.5, type: "NORMAL",   wordLimit: 7 },
+  { id: 16, x: 26.2, y: 58.1, type: "SHORTCUT", wordLimit: 6 },
+  { id: 17, x: 19.2, y: 52.6, type: "NORMAL",   wordLimit: 5 },
+  { id: 18, x: 16.8, y: 43.6, type: "NORMAL",   wordLimit: 8 },
+  { id: 19, x: 19.1, y: 34.7, type: "REVERSE",  wordLimit: 6 },
+  { id: 20, x: 24.7, y: 28.0, type: "VA_BANQUE",wordLimit: 6 },
+  { id: 21, x: 32.2, y: 24.5, type: "TABOO",    wordLimit: 6 },
+  { id: 22, x: 39.7, y: 25.0, type: "BATTLE",   wordLimit: 6 },
+  { id: 23, x: 47.2, y: 27.5, type: "FAST",     wordLimit: 5 },
+  { id: 24, x: 54.7, y: 30.7, type: "NORMAL",   wordLimit: 7 },
+  { id: 25, x: 62.4, y: 32.8, type: "NORMAL",   wordLimit: 5 },
+  { id: 26, x: 70.4, y: 32.3, type: "TRAP",     wordLimit: 5 },
+  { id: 27, x: 77.5, y: 28.1, type: "FINISH",   wordLimit: 6 },
+];
+
+// === ZAMEK TAJEMNIC 2.0 (51 kamiennych pól: Zwrotnica Losu, Pętla Lochów z 3 Zapadniami, Brama Schodów 5+, Przedpole Tronu!) ===
+export const ZAMEK_BRIDGE_CONFIG = {
+  centerX: 50.6,
+  centerY: 51.8,
+  widthPct: 26.8,
+  angleShortcut: -42, // CSS rotate() — góra-prawo (Skrót do Korony)
+  angleDungeon: 32,   // CSS rotate() — dół-prawo (Pętla Lochów)
+};
+
+export const ZAMEK_TRAPDOOR_CONFIG = {
+  x: 81.36,
+  y: 76.25,
+  widthPct: 12.5,
+  closedTransform: "translate(-50%, -50%) matrix(1.064, 0.687, -1.025, 0.661, 0, 0)",
+};
+
+// Subtelne strzałki kierunkowe pokazujące kierunek obiegu Pętli Lochów i wejście na czerwony dywan
+export const ZAMEK_ARROWS = [
+  { x: 83.0, y: 26.0, rot: -52, color: "#FDE047" }, // Węzeł -> Przedostatnie pole na czerwonym dywanie
+  { x: 92.8, y: 52.0, rot: -78, color: "#FDE047" }, // Schody z Lochów -> Górny taras
+  { x: 75.5, y: 64.4, rot: -34, color: "#D8B4FE" }, // Górny łuk Lochów -> zgodnie ze wskazówkami
+  { x: 92.6, y: 82.8, rot: 122, color: "#D8B4FE" }, // Prawa strona -> w dół pętli
+  { x: 78.2, y: 88.2, rot: 198, color: "#D8B4FE" }, // Dół pętli -> powrót w lewo
+  { x: 66.5, y: 71.2, rot: -115, color: "#93C5FD" }, // Powrót #48 -> #34 -> Most!
+];
+
+// Krzywa zsuwni z komnaty lochów pod bramę startową (pole #2)
+export const ZAMEK_CHUTE_PATH = [
+  { x: 77.0, y: 74.0 },
+  { x: 69.0, y: 86.0 },
+  { x: 61.5, y: 92.2 },
+  { x: 52.5, y: 88.5 },
+  { x: 44.0, y: 81.5 },
+  { x: 35.5, y: 80.2 },
+  { x: 28.6, y: 76.2 },
+];
+
+// Gorące punkty migoczących pochodni i świec na Zamku Tajemnic
+export const ZAMEK_TORCHES = [
+  { x: 4.9,  y: 16.5, size: 32, delay: "0s" },
+  { x: 19.6, y: 12.6, size: 28, delay: "0.4s" },
+  { x: 35.8, y: 17.5, size: 34, delay: "0.9s" },
+  { x: 44.8, y: 12.8, size: 32, delay: "1.3s" },
+  { x: 55.2, y: 12.8, size: 32, delay: "0.2s" },
+  { x: 64.4, y: 17.8, size: 34, delay: "1.1s" },
+  { x: 85.4, y: 8.5,  size: 28, delay: "0.6s" },
+  { x: 94.6, y: 16.0, size: 30, delay: "1.5s" },
+  { x: 3.8,  y: 82.0, size: 34, delay: "0.7s" },
+  { x: 14.3, y: 92.2, size: 32, delay: "1.2s" },
+  { x: 79.8, y: 49.0, size: 28, delay: "0.5s" },
+];
+
+export const ZAMEK_TILES = [
+  // Dziedziniec + Biblioteka + Stały Lewy Pomost (0..25 -> 26 Zwrotnica!)
+  { id: 0,  x: 21.7, y: 84.0, type: "START",       wordLimit: 5, next: 1,  prev: 0 },
+  { id: 1,  x: 25.3, y: 80.0, type: "NORMAL",      wordLimit: 6, next: 2,  prev: 0 },
+  { id: 2,  x: 28.6, y: 76.2, type: "NORMAL",      wordLimit: 6, next: 3,  prev: 1 },
+  { id: 3,  x: 26.2, y: 71.1, type: "FAST",        wordLimit: 5, next: 4,  prev: 2 },
+  { id: 4,  x: 21.1, y: 69.6, type: "NORMAL",      wordLimit: 7, next: 5,  prev: 3 },
+  { id: 5,  x: 16.0, y: 68.8, type: "CHAOS",       wordLimit: 6, next: 6,  prev: 4 },
+  { id: 6,  x: 12.0, y: 65.0, type: "NORMAL",      wordLimit: 6, next: 7,  prev: 5 },
+  { id: 7,  x: 10.3, y: 59.4, type: "TABOO",       wordLimit: 6, next: 8,  prev: 6 },
+  { id: 8,  x: 11.6, y: 53.4, type: "NORMAL",      wordLimit: 7, next: 9,  prev: 7 },
+  { id: 9,  x: 11.3, y: 47.5, type: "VA_BANQUE",   wordLimit: 6, next: 10, prev: 8 },
+  { id: 10, x: 9.0,  y: 42.4, type: "NORMAL",      wordLimit: 6, next: 11, prev: 9 },
+  { id: 11, x: 6.5,  y: 37.8, type: "BATTLE",      wordLimit: 6, next: 12, prev: 10 },
+  { id: 12, x: 6.1,  y: 32.1, type: "NORMAL",      wordLimit: 7, next: 13, prev: 11 },
+  { id: 13, x: 8.3,  y: 26.8, type: "SHORTCUT",    wordLimit: 6, next: 14, prev: 12 },
+  { id: 14, x: 11.3, y: 23.6, type: "NORMAL",      wordLimit: 6, next: 15, prev: 13 },
+  { id: 15, x: 15.6, y: 20.6, type: "CHAOS",       wordLimit: 6, next: 16, prev: 14 },
+  { id: 16, x: 20.0, y: 18.7, type: "NORMAL",      wordLimit: 8, next: 17, prev: 15 },
+  { id: 17, x: 25.5, y: 21.2, type: "FAST",        wordLimit: 5, next: 18, prev: 16 },
+  { id: 18, x: 28.3, y: 26.5, type: "NORMAL",      wordLimit: 6, next: 19, prev: 17 },
+  { id: 19, x: 27.4, y: 32.4, type: "TABOO",       wordLimit: 6, next: 20, prev: 18 },
+  { id: 20, x: 23.9, y: 37.1, type: "NORMAL",      wordLimit: 7, next: 21, prev: 19 },
+  { id: 21, x: 21.6, y: 42.4, type: "CHAOS",       wordLimit: 6, next: 22, prev: 20 },
+  { id: 22, x: 23.9, y: 48.4, type: "NORMAL",      wordLimit: 6, next: 23, prev: 21 },
+  { id: 23, x: 29.7, y: 49.5, type: "NORMAL",      wordLimit: 7, next: 24, prev: 22 },
+  { id: 24, x: 35.9, y: 49.6, type: "VA_BANQUE",   wordLimit: 6, next: 25, prev: 23 },
+  { id: 25, x: 41.5, y: 49.4, type: "NORMAL",      wordLimit: 6, next: 26, prev: 24 },
+
+  // Centralna ZWROTNICA LOSU (26) — wejście z lewej zawsze otwarte, obrót tylko między Koroną (#27) a Lochami (#34)!
+  {
+    id: 26,
+    x: 50.6,
+    y: 51.8,
+    type: "TURNTABLE",
+    wordLimit: 6,
+    branchOnBridge: true,
+    nextShortcut: 27,
+    nextDungeon: 34,
+    prev: 25,
+  },
+
+  // Górny SKRÓT KRÓLEWSKI (27..30 -> 31 Węzeł Dywanu -> 32 Przedostatnie -> 33 Korona!)
+  { id: 27, x: 64.2, y: 34.2, type: "FAST",        wordLimit: 5, next: 28, prev: 26 },
+  { id: 28, x: 67.9, y: 30.2, type: "TABOO",       wordLimit: 6, next: 29, prev: 27 },
+  { id: 29, x: 72.0, y: 27.0, type: "REVERSE",     wordLimit: 6, next: 30, prev: 28 },
+  { id: 30, x: 76.7, y: 26.3, type: "NORMAL",      wordLimit: 6, next: 31, prev: 29 },
+  { id: 31, x: 80.8, y: 30.0, type: "CHAOS",       wordLimit: 6, next: 32, prev: 30 },
+  { id: 32, x: 85.2, y: 21.9, type: "TRAP",        wordLimit: 5, next: 33, prev: 31, penultimate: true },
+  { id: 33, x: 88.8, y: 17.5, type: "FINISH",      wordLimit: 6, next: 33, prev: 32 },
+
+  // PĘTLA LOCHÓW (zgodnie ze wskazówkami zegara: 34 Brama Mostu -> 35..39 -> 40 Brama Schodów 5+ -> 41..48 -> 34 -> 26 Most!)
+  {
+    id: 34,
+    x: 64.8,
+    y: 65.5,
+    type: "BRIDGE_GATE",
+    wordLimit: 6,
+    next: 35,
+    nextReturn: 26, // powrót z #48 kieruje prosto na Zwrotnicę Mostu!
+    prev: 26,
+  },
+  { id: 35, x: 69.4, y: 70.3, type: "NORMAL",      wordLimit: 6, next: 36, prev: 34 },
+  { id: 36, x: 73.5, y: 66.5, type: "CHAOS",       wordLimit: 6, next: 37, prev: 35 },
+  { id: 37, x: 77.5, y: 62.6, type: "FAST",        wordLimit: 5, next: 38, prev: 36 },
+  { id: 38, x: 82.7, y: 62.5, type: "TABOO",       wordLimit: 6, next: 39, prev: 37 },
+  { id: 39, x: 87.0, y: 66.2, type: "TRAPDOOR",    wordLimit: 6, next: 40, prev: 38, trapdoorDropTo: 2 },
+  { id: 40, x: 91.1, y: 70.2, type: "STAIRS_GATE", wordLimit: 8, next: 41, prev: 39, stairsExitTo: 49 },
+  { id: 41, x: 94.5, y: 75.3, type: "NORMAL",      wordLimit: 6, next: 42, prev: 40 },
+  { id: 42, x: 93.1, y: 80.8, type: "BATTLE",      wordLimit: 6, next: 43, prev: 41 },
+  { id: 43, x: 89.5, y: 84.6, type: "FAST",        wordLimit: 5, next: 44, prev: 42 },
+  { id: 44, x: 85.6, y: 88.4, type: "TRAPDOOR",    wordLimit: 6, next: 45, prev: 43, trapdoorDropTo: 2 },
+  { id: 45, x: 80.6, y: 89.9, type: "VA_BANQUE",   wordLimit: 6, next: 46, prev: 44 },
+  { id: 46, x: 75.9, y: 86.0, type: "NORMAL",      wordLimit: 7, next: 47, prev: 45 },
+  { id: 47, x: 71.8, y: 81.6, type: "TRAPDOOR",    wordLimit: 6, next: 48, prev: 46, trapdoorDropTo: 2 },
+  { id: 48, x: 68.3, y: 76.6, type: "CHAOS",       wordLimit: 6, next: 34, prev: 47, entersBridgeReturn: true },
+
+  // Górny taras po zdobyciu Bramy Schodów (49 -> 50 -> 31 Węzeł Dywanu -> 32 -> 33 Korona!)
+  { id: 49, x: 88.5, y: 37.2, type: "NORMAL",      wordLimit: 6, next: 50, prev: 40 },
+  { id: 50, x: 84.9, y: 33.8, type: "TABOO",       wordLimit: 5, next: 31, prev: 49 },
+];
+
+export const CHAOS_EVENTS = [
+  { id: "swap_leader",    icon: "🔄", title: "Zamiana miejsc!",          short: "ZAMIANA",   color: "#9333EA", bg: "#F3E8FF", desc: "Zamieniacie się pionkiem z liderem!" },
+  { id: "golden_shield",  icon: "🛡️", title: "Złota Tarcza!",            short: "TARCZA",    color: "#B45309", bg: "#FEF08A", desc: "Chroni przed następną Zapadnią, pułapką lub odbiciem!" },
+  { id: "sabotage_timer", icon: "⏱️", title: "Sabotaż 20s (WSZYSCY!)",   short: "20s ALL!",  color: "#DC2626", bg: "#FEE2E2", desc: "Wszystkie drużyny w pełnej kolejce mają tylko 20 sekund!" },
+  { id: "double_taboo",   icon: "🚫", title: "Klątwa 4× Tabu (WSZYSCY!)",short: "4× TABU!",  color: "#C2410C", bg: "#FFEDD5", desc: "Wszystkie drużyny przez pełną kolejkę dostają 4 zakazane słowa!" },
+  { id: "tailwind",       icon: "💨", title: "Podmuch wiatru +2!",       short: "+2 ALL",    color: "#0F766E", bg: "#CCFBF1", desc: "Wszystkie drużyny lecą +2 pola do przodu!" },
+  { id: "double_points",  icon: "🔥", title: "Podwójna Stawka ×2!",      short: "×2 ALL!",   color: "#B45309", bg: "#FDE68A", desc: "Wszystkie drużyny przez pełną kolejkę liczą punkty ×2!" },
+];
+
+export const PROMPT_PACKS_CATALOG = [
+  { id: "klasyczna",   name: "Klasyczna",        subtitle: "300 słów · 30 Tabu · 96 obrazków", premium: false, ready: true },
+  { id: "domowka",     name: "Polska Domówka",   subtitle: "Wkrótce w Paczce 2 (grille, wesela, memy)", premium: true, ready: false },
+  { id: "bez_cenzury", name: "Bez Cenzury 18+",  subtitle: "Wkrótce w Paczce 2 (ostre hasła na imprezę)", premium: true, ready: false },
+];
 
 export const MAPS_CATALOG = [
   {
     id: "klasyczna",
-    name: "Klasyczna",
-    subtitle: "25 dużych, wypukłych pól 2.5D",
+    firebaseKey: "klasyczna_v2",
+    name: "Klasyczna 2.5D",
+    subtitle: "28 kamiennych pól w słonecznej dolinie",
     assetBase: "/assets/klasyczna",
-    bgFill: "#F2E3B6",
-    badgeWidthPct: 5.5,
+    bgFill: "#7C4A1E",
+    badgeWidthPct: 4.8,
     pawnWidthPct: 6.2,
     premium: false,
+    playable: true,
+    hasBridge: false,
     defaultTiles: KLASYCZNA_TILES,
   },
   {
-    id: "nowa_wkrotce",
-    name: "Nowa mapa (wkrótce)",
-    subtitle: "Planowana kolejna plansza z dużymi polami",
-    assetBase: "/assets/klasyczna",
-    bgFill: "#F2E3B6",
-    badgeWidthPct: 5.5,
-    pawnWidthPct: 6.2,
+    id: "zamek_tajemnic",
+    firebaseKey: "zamek_tajemnic_v4",
+    name: "Zamek Tajemnic",
+    subtitle: "Zwrotnica Losu, Pętla Lochów z 3 Zapadniami i Brama Schodów!",
+    assetBase: "/assets/zamek_tajemnic",
+    bgFill: "#2A1B3D",
+    badgeWidthPct: 3.3,
+    pawnWidthPct: 5.2,
     premium: true,
+    playable: true,
+    hasBridge: true,
+    defaultTiles: ZAMEK_TILES,
+  },
+  {
+    id: "wulkan_piratow",
+    firebaseKey: "wulkan_piratow",
+    name: "Wulkan Piratów",
+    subtitle: "Zwodzony most nad lawą (wkrótce w PRO)",
+    assetBase: "/assets/zamek_tajemnic",
+    bgFill: "#3B1711",
+    badgeWidthPct: 4.2,
+    pawnWidthPct: 5.4,
+    premium: true,
+    playable: false,
+    hasBridge: false,
+    defaultTiles: KLASYCZNA_TILES,
+  },
+  {
+    id: "laboratorium_chaosu",
+    firebaseKey: "laboratorium_chaosu",
+    name: "Laboratorium Chaosu",
+    subtitle: "Steampunkowa machina telepatii (wkrótce w PRO)",
+    assetBase: "/assets/zamek_tajemnic",
+    bgFill: "#1E293B",
+    badgeWidthPct: 4.2,
+    pawnWidthPct: 5.4,
+    premium: true,
+    playable: false,
+    hasBridge: false,
+    defaultTiles: KLASYCZNA_TILES,
+  },
+  {
+    id: "kosmiczna_stacja",
+    firebaseKey: "kosmiczna_stacja",
+    name: "Kosmiczna Stacja",
+    subtitle: "Zero grawitacji i śluzy (wkrótce w PRO)",
+    assetBase: "/assets/zamek_tajemnic",
+    bgFill: "#0F172A",
+    badgeWidthPct: 4.2,
+    pawnWidthPct: 5.4,
+    premium: true,
+    playable: false,
+    hasBridge: false,
     defaultTiles: KLASYCZNA_TILES,
   },
 ];
 
 export function getMapById(mapId) {
-  return MAPS_CATALOG.find((m) => m.id === mapId) || MAPS_CATALOG[0];
+  return MAPS_CATALOG.find((m) => m.id === mapId && m.playable !== false) || MAPS_CATALOG[0];
+}
+
+export function isValidTilesForMap(mapDef, arr) {
+  if (!Array.isArray(arr) || arr.length < 2) return false;
+  if (mapDef?.hasBridge) {
+    return arr.length >= 50 && arr.some((t) => t && t.type === "TURNTABLE");
+  }
+  return true;
 }
 
 export function loadSavedTilesForMap(mapId) {
   const mapDef = getMapById(mapId);
   try {
-    const rawV3 = localStorage.getItem(`dopasowani_map_${mapDef.id}_v3`);
-    if (rawV3) {
-      const parsed = JSON.parse(rawV3);
-      if (Array.isArray(parsed) && parsed.length >= 2) return parsed;
-    }
-
-    // Przenieś automatycznie Twoją dokładną kalibrację 25 pól z poprzedniej wersji edytora
-    if (mapDef.id === "klasyczna") {
-      const legacy = localStorage.getItem("dopasowani_map_klasyczna");
-      if (legacy) {
-        const parsedLegacy = JSON.parse(legacy);
-        if (Array.isArray(parsedLegacy) && parsedLegacy.length === 25) {
-          localStorage.setItem("dopasowani_map_klasyczna_v3", JSON.stringify(parsedLegacy));
-          return parsedLegacy;
-        }
-      }
+    const storageKey = mapDef.hasBridge
+      ? `dopasowani_map_${mapDef.id}_v7`
+      : `dopasowani_map_${mapDef.id}_v4`;
+    const raw = localStorage.getItem(storageKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (isValidTilesForMap(mapDef, parsed)) return parsed;
     }
   } catch {
     // fallback do domyślnych
@@ -207,6 +617,85 @@ export function loadSavedTilesForMap(mapId) {
 }
 
 export const DEFAULT_TILES = KLASYCZNA_TILES;
+
+// === FUNKCJE GRAFU PLANSZY (liniowe + rozwidlone z ruchomym mostem!) ===
+export function getTileById(tiles = [], id = 0) {
+  if (!Array.isArray(tiles) || tiles.length === 0) return { id: 0, x: 50, y: 50, type: "START", wordLimit: 5 };
+  return tiles.find((t) => t.id === id) || tiles[Math.min(Math.max(0, Number(id) || 0), tiles.length - 1)] || tiles[0];
+}
+
+export function getFinishTileId(tiles = []) {
+  const fin = (tiles || []).find((t) => t.type === "FINISH");
+  return fin ? fin.id : Math.max(0, (tiles || []).length - 1);
+}
+
+export function getNextTileId(tiles = [], currentId = 0, bridgeMode = "shortcut", returningFromDungeon = false) {
+  const t = getTileById(tiles, currentId);
+  if (!t) return currentId;
+  if (t.branchOnBridge) {
+    return bridgeMode === "dungeon" ? t.nextDungeon : t.nextShortcut;
+  }
+  if (t.type === "BRIDGE_GATE" && returningFromDungeon && t.nextReturn !== undefined) {
+    return t.nextReturn;
+  }
+  if (t.next !== undefined && t.next !== null) return t.next;
+  const maxId = Math.max(0, tiles.length - 1);
+  return currentId < maxId ? currentId + 1 : currentId;
+}
+
+export function getPrevTileId(tiles = [], currentId = 0) {
+  const t = getTileById(tiles, currentId);
+  if (!t) return 0;
+  if (t.prev !== undefined && t.prev !== null) return t.prev;
+  return currentId > 0 ? currentId - 1 : 0;
+}
+
+// Najkrótsza możliwa liczba kroków do Mety (BFS — działa bezbłędnie również w Pętli Lochów!)
+export function getDistanceToFinish(tiles = [], fromId = 0, bridgeMode = "shortcut") {
+  const finishId = getFinishTileId(tiles);
+  if (fromId === finishId) return 0;
+  const visited = new Set([fromId]);
+  const queue = [[fromId, 0]];
+  while (queue.length > 0) {
+    const [cur, dist] = queue.shift();
+    if (dist > 65) continue;
+    const t = getTileById(tiles, cur);
+    if (!t) continue;
+    const neighbors = [];
+    if (t.branchOnBridge) {
+      neighbors.push(t.nextShortcut);
+      if (bridgeMode === "dungeon") neighbors.push(t.nextDungeon);
+    } else {
+      if (t.next !== undefined && t.next !== null) neighbors.push(t.next);
+      if (t.nextReturn !== undefined && t.nextReturn !== null) neighbors.push(t.nextReturn);
+      if (t.stairsExitTo !== undefined && t.stairsExitTo !== null) neighbors.push(t.stairsExitTo);
+      if (neighbors.length === 0 && cur < tiles.length - 1) neighbors.push(cur + 1);
+    }
+    for (const nxt of neighbors) {
+      if (nxt === finishId) return dist + 1;
+      if (!visited.has(nxt)) {
+        visited.add(nxt);
+        queue.push([nxt, dist + 1]);
+      }
+    }
+  }
+  return 99;
+}
+
+export function pickExtraTabooWords(prompt, targetCount = 4) {
+  const base = toArray(prompt?.forbidden);
+  const fillers = ["DOM", "PRACA", "DZIEŃ", "NOC", "WODA", "CZAS", "LUDZIE", "ŚWIAT", "RĘKA", "MIASTO", "ROK", "MIEJSCE"];
+  const titleNorm = normalizePl(prompt?.text || prompt?.label || "");
+  const out = [...base];
+  for (const f of fillers) {
+    if (out.length >= targetCount) break;
+    const fn = normalizePl(f);
+    if (fn !== titleNorm && !out.some((x) => normalizePl(x) === fn)) {
+      out.push(f);
+    }
+  }
+  return out.slice(0, targetCount);
+}
 
 // --- 300 SŁÓW PODZIELONYCH NA 10 KATEGORII ---
 export const WORD_BY_CATEGORY = {
@@ -420,10 +909,30 @@ export function pickSmartPrompt(
   tileType,
   usedIds = [],
   usedWordCategories = [],
-  lastWordCategory = null
+  lastWordCategory = null,
+  customPrompts = []
 ) {
   const used = toArray(usedIds);
   const usedCats = toArray(usedWordCategories);
+
+  // Własne hasła graczy (istnieją tylko w tym jednym pokoju!)
+  const unusedCustom = toArray(customPrompts).filter(
+    (cp) => cp && cp.id && cp.text && !used.includes(cp.id)
+  );
+  if (tileType !== "TABOO" && unusedCustom.length > 0 && Math.random() < 0.45) {
+    const picked = unusedCustom[Math.floor(Math.random() * unusedCustom.length)];
+    return {
+      prompt: {
+        id: picked.id,
+        text: String(picked.text).trim().toUpperCase(),
+        isCustom: true,
+        authorName: picked.authorName || "",
+      },
+      promptKind: "WORD",
+      nextUsedWordCategories: usedCats,
+      nextLastWordCategory: lastWordCategory,
+    };
+  }
 
   if (tileType === "TABOO") {
     const isImage = Math.random() < 0.5;
@@ -537,8 +1046,235 @@ export function wordsMatch(w1, w2) {
   if (a === b) return true;
   if (a.length >= 4 && b.length >= 4 && levenshtein(a, b) <= 1) return true;
   if (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5)) return true;
+  if (arePolishSynonyms(a, b)) return true;
   return false;
 }
+
+export const REACTIONS_CATALOG = ["🔥", "😂", "💀", "👏", "👀"];
+
+// Lokalny słownik polskich synonimów (0 zł kosztów API!)
+export const POLISH_SYNONYMS = [
+  ["auto", "samochod", "woz", "bryka", "fura", "pojazd"],
+  ["pies", "psiak", "piesek", "kundel", "czworonog", "szczeniak"],
+  ["kot", "kotek", "kocur", "kociak", "mruczek", "kicia"],
+  ["dom", "domek", "chata", "mieszkanie", "lokum", "budynek", "chalupa"],
+  ["pieniadze", "kasa", "hajs", "gotowka", "banknot", "banknoty", "monety", "flota", "szmal", "waluta"],
+  ["praca", "robota", "etat", "zajecie", "zawod", "firma"],
+  ["telefon", "komorka", "smartfon", "komorkowy", "fon", "iphone"],
+  ["komputer", "laptop", "pecet", "pc", "komp"],
+  ["jedzenie", "zarcie", "posilek", "szama", "pokarm", "danie"],
+  ["impreza", "balanga", "biba", "domowka", "party", "melanz", "zabawa"],
+  ["alkohol", "procenty", "wodka", "flaszka", "trunki"],
+  ["piwo", "browar", "browarek", "piwko", "chmiel"],
+  ["kawa", "kawka", "espresso", "latte", "kofeina"],
+  ["herbata", "herbatka", "napar"],
+  ["rower", "rowerek", "kolarka", "jednoslad"],
+  ["morze", "baltyk", "ocean", "wybrzeze"],
+  ["plaza", "piasek", "wybrzeze"],
+  ["slonce", "sloneczko", "upal", "skwar", "promienie"],
+  ["deszcz", "ulewa", "mzawka", "kapusniaczek", "opady"],
+  ["snieg", "puch", "zaspa", "sniezynka", "zamiec"],
+  ["mroz", "zimno", "chlod", "zima"],
+  ["ogien", "plomien", "zar", "pozar", "iskra"],
+  ["woda", "kranowka", "plyn", "h2o"],
+  ["las", "bor", "puszcza", "drzewa", "kniej"],
+  ["drzewo", "drzewko", "dab", "sosna", "brzoza"],
+  ["gory", "tatry", "szczyt", "szczyty", "alpy", "wierzcholek"],
+  ["szkola", "podstawowka", "liceum", "budynek", "klasa", "nauka"],
+  ["nauczyciel", "belfer", "profesor", "pedagog", "wykladowca"],
+  ["uczen", "uczennica", "student", "studentka"],
+  ["lekarz", "doktor", "medyk", "chirurg"],
+  ["szpital", "klinika", "sor", "przychodnia", "pogotowie"],
+  ["policja", "policjant", "gliny", "mundurowi", "radiowoz"],
+  ["zlodziej", "wlamywacz", "bandyta", "przestepca", "rabus"],
+  ["film", "kino", "seans", "produkcja", "ekranizacja"],
+  ["muzyka", "piosenka", "utwor", "melodia", "dzwiek", "nuty"],
+  ["taniec", "tanczenie", "plasy", "parkiet"],
+  ["ksiazka", "lektura", "powiesc", "tom"],
+  ["buty", "obuwie", "adidasy", "trampki", "tenisowki", "kozaki"],
+  ["ubranie", "ubrania", "ciuchy", "odziez", "stroj", "szmata"],
+  ["spodnie", "dzinsy", "jeansy", "portki"],
+  ["kurtka", "plaszcz", "okrycie"],
+  ["czapka", "kapelusz", "nakrycie", "bejsbolowka"],
+  ["okulary", "brylki", "oprawki", "szkla"],
+  ["lozko", "wyro", "tapczan", "kanapa", "sofa", "wersalka", "materac"],
+  ["sen", "spanie", "drzemka", "marzenie", "koszmar"],
+  ["milosc", "kochanie", "uczucie", "romans", "zwiazek", "serce"],
+  ["slub", "wesele", "malzenstwo", "ceremonia", "zareczyny"],
+  ["dziecko", "maluch", "bobas", "niemowle", "brzdac", "dzieciak", "szkrab"],
+  ["mama", "matka", "mamusia", "rodzicielka"],
+  ["tata", "ojciec", "tatus"],
+  ["babcia", "babunia", "babusia"],
+  ["dziadek", "dziadzio", "dziadzius"],
+  ["przyjaciel", "kolega", "kumpel", "ziomek", "znajomy", "przyjaciolka"],
+  ["pociag", "kolej", "pkp", "ciuchcia", "lokomotywa", "pendolino"],
+  ["samolot", "odrzutowiec", "maszyna", "lot"],
+  ["statek", "okret", "lodz", "lodka", "jacht", "prom"],
+  ["autobus", "bus", "autokar", "mpk"],
+  ["taksowka", "taxi", "uber", "bolt", "taryfa"],
+  ["sklep", "market", "supermarket", "biedronka", "lidl", "zabka", "galeria"],
+  ["prezent", "upominek", "podarunek", "niespodzianka"],
+  ["urodziny", "imieniny", "swieto", "rocznica"],
+  ["swieta", "gwiazdka", "wigilia", "bozenarodzenie"],
+  ["strach", "lek", "panika", "groza", "przerazenie", "bojazn"],
+  ["smiech", "chichot", "beka", "radosc", "wesolosc", "zart", "dowcip"],
+  ["smutek", "zal", "placz", "lzy", "rozpacz", "depresja"],
+  ["zlosc", "gniew", "furia", "wscieklosc", "nerwy"],
+  ["szczescie", "fart", "fuks", "radosc", "pomyslnosc"],
+  ["pech", "nieszczescie", "porazka", "wpadka"],
+  ["sekret", "tajemnica", "zagadka"],
+  ["klotnia", "awantura", "sprzeczka", "spor", "konflikt"],
+  ["plotka", "plotki", "pogloska", "obgadywanie"],
+  ["wakacje", "urlop", "wczasy", "wyjazd", "ferie", "podroz", "wycieczka"],
+  ["zdjecie", "fotka", "fota", "fotografia", "selfie"],
+  ["aparat", "lustrzanka", "kamera"],
+  ["pilka", "futbol", "football", "mecz", "gala"],
+  ["gol", "bramka", "trafienie"],
+  ["silownia", "silka", "trening", "cwiczenia", "fitness"],
+  ["miesnie", "biceps", "klata", "sila", "pakowanie"],
+  ["basen", "plywalnia", "aquapark", "kapielisko"],
+  ["rowerzysta", "kolarz"],
+  ["kuchnia", "gotowanie", "gastronomia"],
+  ["sniadanie", "poranek", "jajecznica", "kanapka"],
+  ["obiad", "danie", "zupa", "drugie"],
+  ["deser", "slodycze", "ciasto", "ciastko", "lody", "tort"],
+  ["czekolada", "kakao", "baton", "batonik", "pralinka"],
+  ["ziemniaki", "kartofle", "pyry", "frytki"],
+  ["kielbasa", "kielbaska", "parowka", "kabanos"],
+  ["chleb", "pieczywo", "bulka", "bochenek", "tost"],
+  ["ser", "serek", "twarog", "zoltyser"],
+  ["wies", "wioska", "pola", "gospodarstwo", "farma", "rolnik"],
+  ["miasto", "metropolia", "centrum", "stolica"],
+  ["ulica", "droga", "szosa", "aleja", "autostrada", "jezdnia"],
+  ["korek", "zator", "korki", "tlok"],
+  ["zamek", "palac", "twierdza", "warownia", "forteca"],
+  ["duch", "zjawa", "upior", "widmo", "straszydlo"],
+  ["czarodziej", "mag", "magik", "czarownik", "wrozka", "wiedzma"],
+  ["kosmita", "ufoludek", "obcy", "ufo", "marsjanin"],
+  ["kosmos", "wszechswiat", "galaktyka", "orbita"],
+  ["gwiazda", "gwiazdy", "gwiazdka", "konstelacja"],
+  ["ksiezyc", "pelnia", "srebrnyglob"],
+  ["noc", "ciemno", "ciemnosc", "mrok", "wieczor", "polnoc"],
+  ["dzien", "poludnie", "swit", "poranek", "rano"],
+  ["swiatlo", "blask", "jasnosc", "zarowka", "lampa", "latarka"],
+  ["czas", "zegar", "zegarek", "godzina", "sekunda", "minuta", "klepsydra"],
+  ["klucz", "kluczyk", "klucze", "wytrych"],
+  ["drzwi", "brama", "wejscie", "furtka"],
+  ["okno", "szyba", "parapet", "witryna"],
+  ["kwiat", "kwiaty", "kwiatek", "bukiet", "roza", "tulipan"],
+  ["ptak", "ptaszek", "wrobel", "golebie", "orzel", "mewa"],
+  ["ryba", "rybka", "karp", "dorsz", "sledz", "losos"],
+  ["owad", "robal", "robak", "insekt", "mucha", "komar"],
+  ["szybki", "szybko", "ekspres", "blyskawica", "ped", "predkosc"],
+  ["wolny", "wolno", "powoli", "slimak", "zolw"],
+  ["duzy", "wielki", "ogromny", "gigant", "olbrzym"],
+  ["maly", "malutki", "drobny", "mini", "mikro", "karzel"],
+  ["cieplo", "goraco", "upal", "zar"],
+  ["ladny", "piekny", "sliczny", "uroczy", "cudny"],
+  ["brzydki", "szkaradny", "paskudny", "ochydny"],
+  ["bogaty", "milioner", "bogacz", "luksus", "fortuna"],
+  ["biedny", "ubogi", "bieda", "bankrut"],
+  ["wygrana", "zwyciestwo", "triumf", "sukces", "puchar", "medal", "nagroda"],
+  ["przegrana", "porazka", "kleska"],
+  ["gra", "gierka", "planszowka", "rozgrywka", "zabawa"],
+  ["internet", "siec", "wifi", "online", "web"],
+  ["telewizor", "tv", "telewizja", "ekran", "pilot"],
+  ["remont", "budowa", "malowanie", "wykonczenie", "ekipa"],
+  ["narzedzia", "mlotek", "wiertarka", "srubokret", "klucz"],
+  ["fryzjer", "barber", "strzyzenie", "wlosy", "fryzura"],
+  ["dentysta", "stomatolog", "ortodonta", "borowanie"],
+  ["zab", "zeby", "zabek", "uzebienie", "szcena"],
+  ["biuro", "korpo", "korporacja", "biurko", "open space", "openspace"],
+  ["kawa", "ekspres", "kubek"],
+];
+
+const SYNONYM_LOOKUP = (() => {
+  const map = new Map();
+  POLISH_SYNONYMS.forEach((group, gIdx) => {
+    group.forEach((raw) => {
+      const norm = normalizePl(raw);
+      if (!norm) return;
+      if (!map.has(norm)) map.set(norm, new Set());
+      map.get(norm).add(gIdx);
+    });
+  });
+  return map;
+})();
+
+export function arePolishSynonyms(w1, w2) {
+  const a = normalizePl(w1);
+  const b = normalizePl(w2);
+  if (!a || !b) return false;
+  const setA = SYNONYM_LOOKUP.get(a);
+  const setB = SYNONYM_LOOKUP.get(b);
+  if (!setA || !setB) return false;
+  for (const g of setA) {
+    if (setB.has(g)) return true;
+  }
+  return false;
+}
+
+export function wordsNearMatch(w1, w2) {
+  const a = normalizePl(w1);
+  const b = normalizePl(w2);
+  if (!a || !b || a.length < 3 || b.length < 3) return false;
+  if (wordsMatch(w1, w2)) return false;
+  const minLen = Math.min(a.length, b.length);
+  if (minLen >= 4 && a.slice(0, 4) === b.slice(0, 4)) return true;
+  if (minLen >= 4 && (a.includes(b) || b.includes(a))) return true;
+  if (minLen >= 5 && levenshtein(a, b) <= 2) return true;
+  return false;
+}
+
+// Szuka żółtych podpowiedzi „prawie trafienie” dla Sędziego (1-klik połączenie!)
+export function findNearMatches(listsByPlayer = [], matchedPairs = [], forbidden = []) {
+  const cleanLists = listsByPlayer.map((arr) => toArray(arr));
+  const forbArr = toArray(forbidden);
+  const n = cleanLists.length;
+  if (n < 2) return [];
+
+  const matchedUsed = Array.from({ length: n }, () => new Set());
+  toArray(matchedPairs).forEach((pair) => {
+    const members = toArray(pair?.members);
+    if (members.length > 0) {
+      members.forEach((m) => {
+        if (matchedUsed[m.pIdx]) matchedUsed[m.pIdx].add(m.wIdx);
+      });
+    } else {
+      if (pair?.idxA !== undefined) matchedUsed[0].add(pair.idxA);
+      if (pair?.idxB !== undefined) matchedUsed[1].add(pair.idxB);
+    }
+  });
+
+  const suggestions = [];
+  const seenKeys = new Set();
+
+  for (let pA = 0; pA < n; pA++) {
+    for (let pB = pA + 1; pB < n; pB++) {
+      cleanLists[pA].forEach((wordA, wIdxA) => {
+        if (!wordA || matchedUsed[pA].has(wIdxA) || isWordForbidden(wordA, forbArr)) return;
+        cleanLists[pB].forEach((wordB, wIdxB) => {
+          if (!wordB || matchedUsed[pB].has(wIdxB) || isWordForbidden(wordB, forbArr)) return;
+          if (wordsNearMatch(wordA, wordB)) {
+            const key = `${pA}_${wIdxA}_${pB}_${wIdxB}`;
+            if (!seenKeys.has(key)) {
+              seenKeys.add(key);
+              suggestions.push({
+                id: `near_${key}`,
+                a: { pIdx: pA, wIdx: wIdxA, word: wordA },
+                b: { pIdx: pB, wIdx: wIdxB, word: wordB },
+                label: `${wordA} ≈ ${wordB}`,
+              });
+            }
+          }
+        });
+      });
+    }
+  }
+
+  return suggestions.slice(0, 6);
+}
+
 
 export function autoMatchLists(listA = [], listB = [], forbidden = []) {
   const aArr = toArray(listA);
@@ -561,6 +1297,126 @@ export function autoMatchLists(listA = [], listB = [], forbidden = []) {
     }
   });
   return pairs;
+}
+
+
+// Uniwersalne dopasowywanie dla drużyn 2- oraz 3-osobowych.
+// ZASADA BALANSU: w 3-osobowej drużynie punkt (zawsze 1 pkt!) wpada za słowo wpisane przez min. 2 osoby (2/3 lub 3/3).
+export function autoMatchTeamLists(listsByPlayer = [], forbidden = []) {
+  const cleanLists = listsByPlayer.map((arr) => toArray(arr));
+  const forbArr = toArray(forbidden);
+  const n = cleanLists.length;
+  if (n < 2) return [];
+
+  // Klasyczna para 2-osobowa — zwracamy spójny obiekt z `members` + `idxA`/`idxB`
+  if (n === 2) {
+    const raw = autoMatchLists(cleanLists[0], cleanLists[1], forbArr);
+    return raw.map((p, k) => ({
+      id: `m_${p.idxA}_${p.idxB}_${k}`,
+      idxA: p.idxA,
+      idxB: p.idxB,
+      wordA: p.wordA,
+      wordB: p.wordB,
+      label: p.wordA === p.wordB ? p.wordA : `${p.wordA} = ${p.wordB}`,
+      members: [
+        { pIdx: 0, wIdx: p.idxA, word: p.wordA },
+        { pIdx: 1, wIdx: p.idxB, word: p.wordB },
+      ],
+      isTrio: false,
+      auto: true,
+    }));
+  }
+
+  // Drużyna 3-osobowa: najpierw pełne trafienia 3/3 (nadal 1 pkt!), potem pozostałe pary 2/3
+  const used = cleanLists.map(() => new Set());
+  const matches = [];
+  let seq = 0;
+
+  // Krok 1: wspólne dla całej trójki (A + B + C)
+  cleanLists[0].forEach((w0, i0) => {
+    if (!w0 || used[0].has(i0) || isWordForbidden(w0, forbArr)) return;
+    let i1Found = -1;
+    for (let i1 = 0; i1 < cleanLists[1].length; i1++) {
+      if (used[1].has(i1)) continue;
+      const w1 = cleanLists[1][i1];
+      if (w1 && !isWordForbidden(w1, forbArr) && wordsMatch(w0, w1)) {
+        i1Found = i1;
+        break;
+      }
+    }
+    if (i1Found === -1) return;
+
+    let i2Found = -1;
+    for (let i2 = 0; i2 < cleanLists[2].length; i2++) {
+      if (used[2].has(i2)) continue;
+      const w2 = cleanLists[2][i2];
+      if (
+        w2 &&
+        !isWordForbidden(w2, forbArr) &&
+        (wordsMatch(w0, w2) || wordsMatch(cleanLists[1][i1Found], w2))
+      ) {
+        i2Found = i2;
+        break;
+      }
+    }
+    if (i2Found !== -1) {
+      used[0].add(i0);
+      used[1].add(i1Found);
+      used[2].add(i2Found);
+      const w1 = cleanLists[1][i1Found];
+      const w2 = cleanLists[2][i2Found];
+      const unique = Array.from(new Set([w0, w1, w2].map((s) => s.trim())));
+      matches.push({
+        id: `trio_${i0}_${i1Found}_${i2Found}_${seq++}`,
+        label: unique.join(" = "),
+        wordA: w0,
+        wordB: w1,
+        members: [
+          { pIdx: 0, wIdx: i0, word: w0 },
+          { pIdx: 1, wIdx: i1Found, word: w1 },
+          { pIdx: 2, wIdx: i2Found, word: w2 },
+        ],
+        isTrio: true,
+        auto: true,
+      });
+    }
+  });
+
+  // Krok 2: pozostałe pary (0-1, 0-2, 1-2)
+  const playerPairs = [
+    [0, 1],
+    [0, 2],
+    [1, 2],
+  ];
+  for (const [pA, pB] of playerPairs) {
+    cleanLists[pA].forEach((wA, iA) => {
+      if (!wA || used[pA].has(iA) || isWordForbidden(wA, forbArr)) return;
+      for (let iB = 0; iB < cleanLists[pB].length; iB++) {
+        if (used[pB].has(iB)) continue;
+        const wB = cleanLists[pB][iB];
+        if (!wB || isWordForbidden(wB, forbArr)) continue;
+        if (wordsMatch(wA, wB)) {
+          used[pA].add(iA);
+          used[pB].add(iB);
+          matches.push({
+            id: `pair_${pA}_${iA}_${pB}_${iB}_${seq++}`,
+            label: wA === wB ? wA : `${wA} = ${wB}`,
+            wordA: wA,
+            wordB: wB,
+            members: [
+              { pIdx: pA, wIdx: iA, word: wA },
+              { pIdx: pB, wIdx: iB, word: wB },
+            ],
+            isTrio: false,
+            auto: true,
+          });
+          break;
+        }
+      }
+    });
+  }
+
+  return matches;
 }
 
 export function buildSoloMockWords(wordsA = [], wordLimit = 5) {

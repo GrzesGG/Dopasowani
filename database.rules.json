@@ -1,0 +1,36 @@
+{
+  "rules": {
+    "maps": {
+      ".read": true,
+      ".write": "auth != null && auth.token.email_verified == true && auth.token.email == 'TWOJ_EMAIL_ADMINA@EXAMPLE.COM'"
+    },
+    "telemetry": {
+      ".read": "auth != null && auth.token.email_verified == true && auth.token.email == 'TWOJ_EMAIL_ADMINA@EXAMPLE.COM'",
+      ".write": true
+    },
+    "rooms": {
+      ".read": "auth != null && auth.token.email_verified == true && auth.token.email == 'TWOJ_EMAIL_ADMINA@EXAMPLE.COM'",
+      "$roomCode": {
+        ".read": true,
+        ".write": "newData.exists() || (auth != null && auth.token.email_verified == true && auth.token.email == 'TWOJ_EMAIL_ADMINA@EXAMPLE.COM')",
+        "teams": {
+          "$teamId": {
+            "photo": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 42000)"
+            },
+            "customName": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 32)"
+            }
+          }
+        },
+        "customPrompts": {
+          "$promptId": {
+            "text": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            }
+          }
+        }
+      }
+    }
+  }
+}

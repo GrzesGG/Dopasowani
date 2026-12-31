@@ -1,0 +1,1526 @@
+import {
+  toArray,
+  autoMatchTeamLists,
+  buildSoloMockWords,
+  pickSmartPrompt,
+  isWordForbidden,
+  getTeamDisplayName,
+  getTileById,
+  getFinishTileId,
+  getNextTileId,
+  getPrevTileId,
+  getDistanceToFinish,
+  pickExtraTabooWords,
+  getMapById,
+  CHAOS_EVENTS,
+} from "../gameData";
+import { createEmptyStats } from "./storage";
+import { getRoundCommentary } from "./commentary";
+
+export const VA_BANQUE_TARGET = 4;
+export const STAIRS_GATE_TARGET = 5;
+
+export function getTeamPlayers(playersObj = {}, teamId) {
+  return Object.entries(playersObj || {})
+    .filter(([, p]) => p && p.role !== "spectator" && p.team === teamId)
+    .map(([id, p]) => ({ id, ...p }));
+}
+
+export function getAllPlayingPlayerIds(playersObj = {}, teamsObj = {}) {
+  return Object.entries(playersObj || {})
+    .filter(([, p]) => p && p.role !== "spectator" && p.team && teamsObj[p.team])
+    .map(([id]) => id);
+}
+
+// Balans dla drużyn 3-osobowych: limit słów o 1 mniejszy (min. 4), każde trafienie = 1 pkt.
+export function getEffectiveWordLimit(baseLimit, teamPlayerCount) {
+  const base = Number(baseLimit) || 5;
+  return teamPlayerCount >= 3 ? Math.max(4, base - 1) : base;
+}
+
+export function getPlayerWordLimit(room, playerId) {
+  const ct = room?.currentTurn;
+  if (!ct) return 5;
+  const playersObj = room?.players || {};
+  const player = playersObj[playerId];
+  if (!player || player.role === "spectator") return ct.wordLimit || 5;
+  const base = ct.baseWordLimit || ct.wordLimit || 5;
+  if (room?.phase === "ALL_BATTLE") {
+    const teamCount = getTeamPlayers(playersObj, player.team).length;
+    return getEffectiveWordLimit(base, teamCount);
+  }
+  return ct.wordLimit || base;
+}
+
+export function getMatchedIndexSets(pairs = [], playerCount = 2) {
+  const sets = Array.from({ length: Math.max(2, playerCount) }, () => new Set());
+  toArray(pairs).forEach((pair) => {
+    const members = toArray(pair?.members);
+    if (members.length > 0) {
+      members.forEach((m) => {
+        if (sets[m.pIdx]) sets[m.pIdx].add(m.wIdx);
+      });
+    } else {
+      if (pair?.idxA !== undefined) sets[0].add(pair.idxA);
+      if (pair?.idxB !== undefined) sets[1].add(pair.idxB);
+    }
+  });
+  return sets;
+}
+
+export function isPairForbidden(pair, forbidden = []) {
+  const members = toArray(pair?.members);
+  if (members.length > 0) {
+    return members.some((m) => isWordForbidden(m.word, forbidden));
+  }
+  return isWordForbidden(pair?.wordA, forbidden) || isWordForbidden(pair?.wordB, forbidden);
+}
+
+export function getPairDisplayLabel(pair) {
+  if (pair?.label) return pair.label;
+  const members = toArray(pair?.members);
+  if (members.length > 0) {
+    const unique = Array.from(
+      new Set(members.map((m) => String(m.word || "").trim()).filter(Boolean))
+    );
+    return unique.join(" = ");
+  }
+  return pair?.wordA === pair?.wordB ? pair?.wordA : `${pair?.wordA} = ${pair?.wordB}`;
+}
+
+// === MINI-RANKING JASNOWIDZ ===
+export function getClairvoyantLeader(playersObj = {}) {
+  const candidates = Object.entries(playersObj || {})
+    .map(([id, p]) => ({
+      id,
+      name: p?.name || "Gracz",
+      avatarId: p?.avatarId || "fox",
+      hits: Number(p?.clairvoyantHits || 0),
+      total: Number(p?.clairvoyantTotal || 0),
+    }))
+    .filter((c) => c.hits >= 1);
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => {
+    if (b.hits !== a.hits) return b.hits - a.hits;
+    const accA = a.total > 0 ? a.hits / a.total : 0;
+    const accB = b.total > 0 ? b.hits / b.total : 0;
+    if (accB !== accA) return accB - accA;
+    return a.name.localeCompare(b.name);
+  });
+  return candidates[0];
+}
+
+// === GALA NAGRÓD INDYWIDUALNYCH ===
+export function computeEndgameAwards(room) {
+  const playersObj = room?.players || {};
+  const violationsObj = room?.stats?.antiCheatViolations || {};
+  const list = Object.entries(playersObj).map(([id, p]) => {
+    const hits = Number(p?.clairvoyantHits || 0);
+    const total = Number(p?.clairvoyantTotal || 0);
+    const misses = Math.max(0, total - hits);
+    const roundsTyped = Number(p?.roundsTyped || 0);
+    const totalWords = Number(p?.totalWordsSubmitted || 0);
+    const alerts = Number(violationsObj[id] || p?.leftScreenCount || 0);
+    return {
+      id,
+      name: p?.name || "Gracz",
+      avatarId: p?.avatarId || "fox",
+      role: p?.role || "player",
+      hits,
+      total,
+      misses,
+      roundsTyped,
+      totalWords,
+      avgWords: roundsTyped > 0 ? Number((totalWords / roundsTyped).toFixed(1)) : 0,
+      alerts,
+    };
+  });
+
+  const clairvoyant = getClairvoyantLeader(playersObj);
+  const missPool = list.filter((p) => p.misses >= 1);
+  const missNonLeader = clairvoyant ? missPool.filter((p) => p.id !== clairvoyant.id) : missPool;
+  const effectiveMissPool = missNonLeader.length > 0 ? missNonLeader : missPool;
+  effectiveMissPool.sort((a, b) => {
+    if (b.misses !== a.misses) return b.misses - a.misses;
+    return a.hits - b.hits;
+  });
+  const miss = effectiveMissPool[0] || null;
+
+  const typers = list.filter((p) => p.role !== "spectator" && p.roundsTyped >= 1 && p.totalWords >= 1);
+  typers.sort((a, b) => {
+    if (b.avgWords !== a.avgWords) return b.avgWords - a.avgWords;
+    return b.totalWords - a.totalWords;
+  });
+  const fastest = typers[0] || null;
+
+  const cheaters = list.filter((p) => p.alerts >= 1);
+  cheaters.sort((a, b) => b.alerts - a.alerts);
+  const cheater = cheaters[0] || null;
+
+  return { clairvoyant, miss, fastest, cheater };
+}
+
+export function canTeamUseLastChanceVaBanque(room, teamId, boardTiles = null) {
+  if (!room || !teamId || room.phase !== "READY") return false;
+  const ct = room.currentTurn;
+  if (!ct || ct.teamId !== teamId) return false;
+  if (
+    ct.isWarmup ||
+    ct.tileType === "BATTLE" ||
+    ct.tileType === "VA_BANQUE" ||
+    ct.tileType === "STAIRS_GATE"
+  ) {
+    return false;
+  }
+
+  const teamsObj = room.teams || {};
+  const teamIds = Object.keys(teamsObj);
+  if (teamIds.length < 2) return false;
+
+  const roundsPlayed = Number(room.stats?.roundsPlayed || 0);
+  if (roundsPlayed < 2) return false;
+
+  const myTeam = teamsObj[teamId];
+  if (!myTeam || myTeam.usedLastChanceVaBanque) return false;
+
+  const tiles = boardTiles || room.boardTiles || [];
+  const bridgeMode = room.boardState?.bridgeMode || "shortcut";
+  const dists = teamIds.map((id) =>
+    tiles.length > 1
+      ? getDistanceToFinish(tiles, Number(teamsObj[id]?.position || 0), bridgeMode)
+      : Math.max(0, 27 - Number(teamsObj[id]?.position || 0))
+  );
+  const bestDist = Math.min(...dists);
+  const worstDist = Math.max(...dists);
+  const myDist =
+    tiles.length > 1
+      ? getDistanceToFinish(tiles, Number(myTeam.position || 0), bridgeMode)
+      : Math.max(0, 27 - Number(myTeam.position || 0));
+
+  return myDist === worstDist && myDist - bestDist >= 3;
+}
+
+// === SILNIK RUCHU PO GRAFIE (ZWROTNICA LOSU + DWUKIERUNKOWA BRAMA MOSTU #34 + ODBICIA!) ===
+function decideTurntableBranch(rawCount) {
+  if (rawCount >= 4) {
+    return { chosenMode: "shortcut", modeKind: "guaranteed_shortcut" };
+  }
+  if (rawCount >= 2) {
+    return {
+      chosenMode: Math.random() < 0.5 ? "shortcut" : "dungeon",
+      modeKind: "roulette",
+    };
+  }
+  return { chosenMode: "dungeon", modeKind: "forced_dungeon" };
+}
+
+function walkForward(tiles, startId, steps, {
+  rawCount = 0,
+  startReturning = false,
+  currentBridgeMode = "shortcut",
+  triggerTurntableSpin = true,
+  teamId = "",
+  teamName = "",
+} = {}) {
+  const finishId = getFinishTileId(tiles);
+  const forwardPath = [];
+  let cur = startId;
+  let returning = !!startReturning;
+  let activeBridge = currentBridgeMode || "shortcut";
+  let overshoot = 0;
+  let turntableEvent = null;
+
+  for (let i = 0; i < steps; i++) {
+    if (cur === finishId) {
+      overshoot = steps - i;
+      break;
+    }
+
+    const curTile = getTileById(tiles, cur);
+
+    // Jeśli właśnie schodzimy ze Zwrotnicy Mostu (#26) — losujemy/ustawiamy ramię mostu!
+    if (curTile?.branchOnBridge && triggerTurntableSpin && !turntableEvent) {
+      const dec = decideTurntableBranch(rawCount);
+      activeBridge = dec.chosenMode;
+      turntableEvent = {
+        teamId,
+        teamName,
+        rawCount,
+        chosenMode: dec.chosenMode,
+        modeKind: dec.modeKind,
+        preSteps: [...forwardPath], // kroki aż do #26 (lub puste jeśli startowaliśmy z #26)
+        postSteps: [],
+        at: Date.now(),
+      };
+    }
+
+    const nxt = getNextTileId(tiles, cur, activeBridge, returning);
+    if (nxt === cur) {
+      overshoot = steps - i;
+      break;
+    }
+
+    // Aktualizacja flagi powrotu z Pętli Lochów na Bramie Mostu (#34)
+    if (curTile?.entersBridgeReturn) {
+      returning = true;
+    } else if (curTile?.branchOnBridge && nxt === curTile.nextDungeon) {
+      returning = false;
+    } else if (nxt !== 34) {
+      returning = false;
+    }
+
+    cur = nxt;
+    forwardPath.push(cur);
+    if (turntableEvent) {
+      turntableEvent.postSteps.push(cur);
+    }
+  }
+
+  let bouncePath = [];
+  let finalId = cur;
+  if (overshoot > 0) {
+    for (let j = 0; j < overshoot; j++) {
+      const pv = getPrevTileId(tiles, finalId);
+      if (pv === finalId) break;
+      finalId = pv;
+      bouncePath.push(finalId);
+    }
+    returning = false;
+  }
+
+  return {
+    forwardPath,
+    bouncePath,
+    overshoot,
+    finalId,
+    finalReturning: finalId === 34 ? returning : false,
+    finalBridgeMode: activeBridge,
+    turntableEvent,
+    reachedFinish: finalId === finishId && overshoot === 0,
+  };
+}
+
+function walkBackward(tiles, startId, steps) {
+  const path = [];
+  let cur = startId;
+  for (let i = 0; i < steps; i++) {
+    const pv = getPrevTileId(tiles, cur);
+    if (pv === cur) break;
+    cur = pv;
+    path.push(cur);
+  }
+  return { path, finalId: cur };
+}
+
+export function isRoomInFinalLap(room, tiles) {
+  if (!room) return false;
+  const ct = room.currentTurn;
+  if (ct && (ct.tileType === "VA_BANQUE" || ct.vaBanqueActive || ct.tileType === "STAIRS_GATE")) {
+    return true;
+  }
+  if (room.finalRound?.active) return true;
+  const bridgeMode = room.boardState?.bridgeMode || "shortcut";
+  return Object.values(room.teams || {}).some((t) => {
+    const pos = Number(t?.position || 0);
+    return pos > 0 && getDistanceToFinish(tiles, pos, bridgeMode) <= 4;
+  });
+}
+
+function buildChaosOutcome(room, tiles, actorTeamId) {
+  const teamsObj = room.teams || {};
+  const playersObj = room.players || {};
+  const actorTeam = teamsObj[actorTeamId];
+  const actorName = getTeamDisplayName(actorTeamId, actorTeam, playersObj);
+  const bridgeMode = room.boardState?.bridgeMode || "shortcut";
+  const order = toArray(room.turnOrder).length > 0 ? toArray(room.turnOrder) : Object.keys(teamsObj);
+  const cycleLen = Math.max(1, order.length);
+
+  const picked = CHAOS_EVENTS[Math.floor(Math.random() * CHAOS_EVENTS.length)];
+  const updates = {};
+  let summary = "";
+
+  if (picked.id === "swap_leader") {
+    const otherIds = Object.keys(teamsObj).filter((id) => id !== actorTeamId);
+    if (otherIds.length === 0) {
+      summary = `${actorName} grają sami — zamiast zamiany dostają Złotą Tarczę!`;
+      updates[`teams/${actorTeamId}/hasShield`] = true;
+    } else {
+      otherIds.sort(
+        (a, b) =>
+          getDistanceToFinish(tiles, teamsObj[a]?.position || 0, bridgeMode) -
+          getDistanceToFinish(tiles, teamsObj[b]?.position || 0, bridgeMode)
+      );
+      const victimId = otherIds[0];
+      const victimName = getTeamDisplayName(victimId, teamsObj[victimId], playersObj);
+      if (teamsObj[victimId]?.hasShield) {
+        updates[`teams/${victimId}/hasShield`] = false;
+        summary = `${victimName} mieli Złotą Tarczę i odbili Zamianę Miejsc od ${actorName}!`;
+      } else {
+        const myPos = actorTeam?.position || 0;
+        const vPos = teamsObj[victimId]?.position || 0;
+        updates[`teams/${actorTeamId}/position`] = vPos;
+        updates[`teams/${actorTeamId}/dungeonExitReady`] = !!teamsObj[victimId]?.dungeonExitReady;
+        updates[`teams/${victimId}/position`] = myPos;
+        updates[`teams/${victimId}/dungeonExitReady`] = !!actorTeam?.dungeonExitReady;
+        summary = `SZOK! ${actorName} zamieniają się miejscami z ${victimName}!`;
+      }
+    }
+  } else if (picked.id === "golden_shield") {
+    updates[`teams/${actorTeamId}/hasShield`] = true;
+    summary = `${actorName} zdobywają Złotą Tarczę (chroni przed następną Zapadnią, pułapką lub odbiciem)!`;
+  } else if (picked.id === "sabotage_timer") {
+    // GLOBALNY Sabotaż 20 s dla WSZYSTKICH drużyn przez pełną kolejkę!
+    updates["globalEffects/sabotage20TurnsLeft"] = cycleLen;
+    summary = `SABOTAŻ 20s DLA WSZYSTKICH! Każda drużyna ma teraz po 20 sekund przez pełną kolejkę (${cycleLen} tur)!`;
+  } else if (picked.id === "double_taboo") {
+    // GLOBALNE 4× Tabu dla WSZYSTKICH drużyn przez pełną kolejkę!
+    updates["globalEffects/doubleTabooTurnsLeft"] = cycleLen;
+    summary = `KLĄTWA 4× TABU DLA WSZYSTKICH! Przez pełną kolejkę (${cycleLen} tur) każda runda ma 4 zakazane słowa!`;
+  } else if (picked.id === "double_points") {
+    // GLOBALNA Podwójna Stawka ×2 dla WSZYSTKICH drużyn przez pełną kolejkę!
+    updates["globalEffects/doublePointsTurnsLeft"] = cycleLen;
+    summary = `PODWÓJNA STAWKA ×2 DLA WSZYSTKICH! Przez pełną kolejkę (${cycleLen} tur) każde trafienie liczy się podwójnie!`;
+  } else if (picked.id === "tailwind") {
+    const finishId = getFinishTileId(tiles);
+    Object.entries(teamsObj).forEach(([tid, t]) => {
+      const p = Number(t?.position || 0);
+      if (p === finishId) return;
+      const res = walkForward(tiles, p, 2, {
+        rawCount: 2,
+        startReturning: !!t?.dungeonExitReady,
+        currentBridgeMode: bridgeMode,
+        triggerTurntableSpin: false,
+      });
+      updates[`teams/${tid}/position`] = res.reachedFinish ? finishId : res.finalId;
+      updates[`teams/${tid}/dungeonExitReady`] = res.finalReturning;
+    });
+    summary = `PODMUCH WIATRU! Wszystkie drużyny lecą +2 pola do przodu!`;
+  }
+
+  return {
+    updates,
+    event: {
+      id: picked.id,
+      icon: picked.icon,
+      title: picked.title,
+      summary,
+      color: picked.color,
+      bg: picked.bg,
+      at: Date.now(),
+    },
+  };
+}
+
+function guessBucketMatches(bucket, count) {
+  return (
+    (bucket === "0-1" && count <= 1) ||
+    (bucket === "2-3" && count >= 2 && count <= 3) ||
+    (bucket === "4+" && count >= 4)
+  );
+}
+
+export function buildStartMatchPatch(room, boardTiles, allowSolo = false) {
+  const playersObj = room.players || {};
+  const teamsObj = room.teams || {};
+  const activeTeamIds = Object.keys(teamsObj).filter((tid) => {
+    const cnt = getTeamPlayers(playersObj, tid).length;
+    return allowSolo ? cnt >= 1 : cnt >= 2;
+  });
+  if (activeTeamIds.length === 0) return null;
+
+  const firstTeamId = activeTeamIds[0];
+  const firstTile = boardTiles[0] || { type: "START", wordLimit: 5 };
+  const customPrompts = toArray(room.customPrompts);
+  const { prompt, promptKind, nextUsedWordCategories, nextLastWordCategory } =
+    pickSmartPrompt("NORMAL", [], [], null, customPrompts);
+
+  const activePlayerIds = getTeamPlayers(playersObj, firstTeamId).map((p) => p.id);
+  const otherPlayerIds = Object.keys(playersObj).filter(
+    (pid) => playersObj[pid]?.team !== firstTeamId
+  );
+
+  const baseLimit = firstTile.wordLimit || 5;
+  const effectiveLimit = getEffectiveWordLimit(baseLimit, activePlayerIds.length);
+  const isWarmup = !!room.settings?.warmupRound;
+
+  const resetPlayers = {};
+  Object.keys(playersObj).forEach((pid) => {
+    resetPlayers[`players/${pid}/ready`] = false;
+    resetPlayers[`players/${pid}/words`] = [];
+    resetPlayers[`players/${pid}/doneTyping`] = false;
+    resetPlayers[`players/${pid}/leftScreenCount`] = 0;
+    resetPlayers[`players/${pid}/clairvoyantHits`] = 0;
+    resetPlayers[`players/${pid}/clairvoyantTotal`] = 0;
+    resetPlayers[`players/${pid}/totalWordsSubmitted`] = 0;
+    resetPlayers[`players/${pid}/roundsTyped`] = 0;
+  });
+
+  const resetTeams = {};
+  activeTeamIds.forEach((tid) => {
+    resetTeams[`teams/${tid}/position`] = 0;
+    resetTeams[`teams/${tid}/hotStreak`] = 0;
+    resetTeams[`teams/${tid}/usedLastChanceVaBanque`] = false;
+    resetTeams[`teams/${tid}/hasShield`] = false;
+    resetTeams[`teams/${tid}/dungeonExitReady`] = false;
+    resetTeams[`teams/${tid}/nextTurnSabotage`] = null;
+  });
+
+  return {
+    ...resetPlayers,
+    ...resetTeams,
+    phase: "READY",
+    paused: false,
+    pausedRemainingMs: null,
+    finalRound: null,
+    reactions: null,
+    globalEffects: null,
+    boardState: { bridgeMode: "shortcut", bridgeFlippedAt: null },
+    lastChaosEvent: null,
+    lastTrapdoorEvent: null,
+    lastTurntableEvent: null,
+    lastMovePath: null,
+    turnOrder: activeTeamIds,
+    turnIndex: 0,
+    usedPromptIds: [prompt.id],
+    usedWordCategories: nextUsedWordCategories,
+    lastWordCategory: nextLastWordCategory,
+    stats: createEmptyStats(),
+    lastMoveText: "",
+    lastMoveCommentary: "",
+    lastMoveType: "normal",
+    lastMovePoints: 0,
+    lastMoveBanner: null,
+    lastMoveBounce: null,
+    winnerTeamId: null,
+    pendingWinnerTeamId: null,
+    currentTurn: {
+      teamId: firstTeamId,
+      activePlayerIds,
+      judgePlayerId: otherPlayerIds[0] || activePlayerIds[0],
+      tileType: "NORMAL",
+      baseWordLimit: baseLimit,
+      wordLimit: effectiveLimit,
+      isWarmup,
+      roundTimeOverride: null,
+      doubleTaboo: false,
+      globalDoublePoints: false,
+      vaBanqueActive: false,
+      vaBanqueLastChance: false,
+      vaBanqueTarget: null,
+      tileId: 0,
+      prompt,
+      promptKind,
+      endsAt: null,
+      countdownEndsAt: null,
+      matchedPairs: [],
+      battleResults: null,
+      activeBattleTeamId: null,
+      guesses: {},
+      antiCheatAlert: null,
+    },
+  };
+}
+
+export function buildFinishInputPatch(room) {
+  const playersObj = room.players || {};
+  const activeIds = toArray(room.currentTurn?.activePlayerIds);
+  const wordLimit = room.currentTurn?.wordLimit || 5;
+  const forbidden =
+    room.currentTurn?.tileType === "TABOO"
+      ? toArray(room.currentTurn?.prompt?.forbidden)
+      : [];
+
+  let listsByPlayer = [];
+  let soloMockWordsB = null;
+
+  if (activeIds.length <= 1) {
+    const wA = toArray(playersObj[activeIds[0]]?.words);
+    soloMockWordsB = buildSoloMockWords(wA, wordLimit);
+    listsByPlayer = [wA, soloMockWordsB];
+  } else {
+    listsByPlayer = activeIds.map((pid) => toArray(playersObj[pid]?.words));
+  }
+
+  const pairs = autoMatchTeamLists(listsByPlayer, forbidden);
+
+  return {
+    pairsCount: pairs.length,
+    patch: {
+      phase: "JUDGE",
+      paused: false,
+      pausedRemainingMs: null,
+      "currentTurn/matchedPairs": pairs,
+      "currentTurn/soloMockWordsB": soloMockWordsB,
+    },
+  };
+}
+
+export function buildFinishBattlePatch(room) {
+  const playersObj = room.players || {};
+  const teamsObj = room.teams || {};
+  const baseLimit = room.currentTurn?.baseWordLimit || room.currentTurn?.wordLimit || 6;
+  const battleResults = {};
+  let firstTeamId = null;
+
+  Object.entries(teamsObj).forEach(([tid, team]) => {
+    const teamPlayers = getTeamPlayers(playersObj, tid);
+    if (teamPlayers.length === 0) return;
+    if (!firstTeamId) firstTeamId = tid;
+
+    const teamLimit = getEffectiveWordLimit(baseLimit, teamPlayers.length);
+    let playersList = [];
+    let listsByPlayer = [];
+
+    if (teamPlayers.length === 1) {
+      const wA = toArray(teamPlayers[0].words);
+      const wB = buildSoloMockWords(wA, teamLimit);
+      playersList = [
+        { id: teamPlayers[0].id, name: teamPlayers[0].name, words: wA },
+        { id: "bot", name: "Bot (Test)", words: wB },
+      ];
+      listsByPlayer = [wA, wB];
+    } else {
+      playersList = teamPlayers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        words: toArray(p.words),
+      }));
+      listsByPlayer = playersList.map((p) => p.words);
+    }
+
+    const pairs = autoMatchTeamLists(listsByPlayer);
+    battleResults[tid] = {
+      name: getTeamDisplayName(tid, team, playersObj),
+      color: team.color,
+      wordLimit: teamLimit,
+      players: playersList,
+      playerAName: playersList[0]?.name || "Gracz 1",
+      playerBName: playersList[1]?.name || "Gracz 2",
+      wordsA: playersList[0]?.words || [],
+      wordsB: playersList[1]?.words || [],
+      matchedPairs: pairs,
+    };
+  });
+
+  return {
+    patch: {
+      phase: "BATTLE_RESULT",
+      paused: false,
+      pausedRemainingMs: null,
+      "currentTurn/battleResults": battleResults,
+      "currentTurn/activeBattleTeamId": firstTeamId,
+    },
+  };
+}
+
+function pickWinnerFromFinalCandidates(candidates = []) {
+  const sorted = [...candidates].sort((a, b) => {
+    if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
+    if ((b.steps || 0) !== (a.steps || 0)) return (b.steps || 0) - (a.steps || 0);
+    return (a.at || 0) - (b.at || 0);
+  });
+  return sorted[0]?.teamId || null;
+}
+
+export function buildApproveJudgePatch(room, boardTiles) {
+  const currentTurn = room.currentTurn;
+  if (!room || !currentTurn) return null;
+
+  const playersObj = room.players || {};
+  const forbidden =
+    currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
+  const validPairs = toArray(currentTurn.matchedPairs).filter(
+    (p) => !isPairForbidden(p, forbidden)
+  );
+  const rawCount = validPairs.length;
+  const tid = currentTurn.teamId;
+  const team = room.teams?.[tid];
+  if (!team) return null;
+
+  const teamName = getTeamDisplayName(tid, team, playersObj);
+  const seed = (room.stats?.roundsPlayed || 0) + rawCount * 7 + (team.position || 0);
+  const bridgeMode = room.boardState?.bridgeMode || "shortcut";
+  const finishId = getFinishTileId(boardTiles);
+
+  if (currentTurn.isWarmup) {
+    return {
+      phase: "MOVE",
+      paused: false,
+      pausedRemainingMs: null,
+      lastMoveText: `Rozgrzewka! ${teamName} trafili ${rawCount} wspólnych słów. Teraz zaczynamy prawdziwy wyścig od pola START!`,
+      lastMoveCommentary: getRoundCommentary({ count: rawCount, moveType: "warmup", seed }),
+      lastMoveType: "normal",
+      lastMovePoints: 0,
+      lastMovePath: null,
+      lastMoveBounce: null,
+      lastChaosEvent: null,
+      lastTrapdoorEvent: null,
+      lastTurntableEvent: null,
+      lastMoveBanner: {
+        kind: "telepathy",
+        title: "ROZGRZEWKA ZALICZONA!",
+        subtitle: "Od następnej tury gramy już na punkty!",
+        at: Date.now(),
+      },
+    };
+  }
+
+  const extraUpdates = {};
+  toArray(currentTurn.activePlayerIds).forEach((pid) => {
+    const p = playersObj[pid];
+    if (!p) return;
+    extraUpdates[`players/${pid}/totalWordsSubmitted`] =
+      Number(p.totalWordsSubmitted || 0) + toArray(p.words).length;
+    extraUpdates[`players/${pid}/roundsTyped`] = Number(p.roundsTyped || 0) + 1;
+  });
+
+  const guessesObj = currentTurn.guesses || {};
+  Object.entries(guessesObj).forEach(([gpid, bucket]) => {
+    const gp = playersObj[gpid];
+    if (!gp || !bucket) return;
+    extraUpdates[`players/${gpid}/clairvoyantTotal`] = Number(gp.clairvoyantTotal || 0) + 1;
+    if (guessBucketMatches(bucket, rawCount)) {
+      extraUpdates[`players/${gpid}/clairvoyantHits`] = Number(gp.clairvoyantHits || 0) + 1;
+    }
+  });
+
+  const nextHotStreak = rawCount >= 3 ? Number(team.hotStreak || 0) + 1 : 0;
+  extraUpdates[`teams/${tid}/hotStreak`] = nextHotStreak;
+  if (currentTurn.vaBanqueLastChance) {
+    extraUpdates[`teams/${tid}/usedLastChanceVaBanque`] = true;
+  }
+
+  let hasShield = !!team.hasShield;
+  const consumeShield = () => {
+    hasShield = false;
+    extraUpdates[`teams/${tid}/hasShield`] = false;
+  };
+
+  const oldPos = Number(team.position || 0);
+  const startTile = getTileById(boardTiles, oldPos);
+  const tileType = currentTurn.tileType;
+  const isVaBanque = tileType === "VA_BANQUE" || !!currentTurn.vaBanqueActive;
+  const vaTarget = Number(currentTurn.vaBanqueTarget) || VA_BANQUE_TARGET;
+  const isStairsGate = tileType === "STAIRS_GATE";
+
+  // Mnożnik ×2 działa na polu Szybka Piłka ALBO podczas globalnej Podwójnej Stawki ×2!
+  const hasDoublePoints = !isVaBanque && (tileType === "FAST" || !!currentTurn.globalDoublePoints);
+  const mult = hasDoublePoints ? 2 : 1;
+
+  let steps = rawCount * mult;
+  let isBackAction = false;
+  let moveType = "normal";
+  let msg = `${teamName}: +${steps} pkt (${rawCount} wspólnych słów${mult > 1 ? " ×2!" : ""}).`;
+  let banner = null;
+  let lastMoveBounce = null;
+  let lastMovePath = null;
+  let lastTrapdoorEvent = null;
+  let lastChaosEvent = null;
+  let lastTurntableEvent = null;
+
+  let newPos = oldPos;
+  let newReturning = !!team.dungeonExitReady;
+  let reachedFinish = false;
+
+  // === SPECJALNE POLE #40: BRAMA SCHODÓW (min. 5 trafień z 8 słów -> wbiegasz schodami na #49!) ===
+  if (isStairsGate && rawCount >= STAIRS_GATE_TARGET) {
+    const exitId = startTile?.stairsExitTo ?? 49;
+    newPos = exitId;
+    newReturning = false;
+    steps = rawCount;
+    moveType = "stairs_win";
+    lastMovePath = { teamId: tid, from: oldPos, steps: [exitId], at: Date.now() };
+    msg = `BRAMA SCHODÓW ZDOBYTA! ${teamName} trafili ${rawCount}/${STAIRS_GATE_TARGET} i wbiegają na górny taras pod Koronę!`;
+    banner = {
+      kind: "vabanque_win",
+      title: "🪜 SCHODY ZDOBYTE!",
+      subtitle: `${teamName} (${rawCount} trafień!) uciekają z Lochów prosto pod Koronę!`,
+      at: Date.now(),
+    };
+  } else {
+    if (isStairsGate) {
+      msg = `Brama Schodów zamknięta (${rawCount}/${STAIRS_GATE_TARGET}) — ${teamName} ruszają dalej Pętlą Lochów o +${steps} pól w stronę powrotu na Most!`;
+    } else if (isVaBanque) {
+      if (rawCount >= vaTarget) {
+        steps = rawCount + 2;
+        moveType = "vabanque_win";
+        msg = `VA BANQUE WYGRANE! ${teamName} trafiają ${rawCount}/${vaTarget} i zgarniają +${steps} pól (BONUS +2)!`;
+        banner = {
+          kind: "vabanque_win",
+          title: `VA BANQUE! +${steps} PÓL!`,
+          subtitle: `${teamName} dowieźli próg ${vaTarget} i zgarniają bonus +2!`,
+          at: Date.now(),
+        };
+      } else {
+        steps = 1;
+        isBackAction = true;
+        moveType = "vabanque_fail";
+        msg = `VA BANQUE PUDŁO! ${teamName} trafili tylko ${rawCount}/${vaTarget} — 0 pkt i cofnięcie o 1 pole!`;
+        banner = {
+          kind: "trap",
+          title: "VA BANQUE PUDŁO! -1",
+          subtitle: `${teamName} nie dowieźli progu ${vaTarget} — cofka o 1 pole!`,
+          at: Date.now(),
+        };
+      }
+    } else if (tileType === "SHORTCUT" && rawCount >= 3) {
+      steps = 5;
+      msg = `${teamName} trafiają ${rawCount} słowa i przeskakują SKRÓTEM (+5 pól)!`;
+      moveType = "shortcut";
+      banner = {
+        kind: "shortcut",
+        title: "SKRÓT! +5 PÓL!",
+        subtitle: `${teamName} przeskakują nad rywalami!`,
+        at: Date.now(),
+      };
+    } else if (tileType === "TRAP" && rawCount <= 1) {
+      if (hasShield) {
+        consumeShield();
+        steps = rawCount * mult;
+        moveType = "shield";
+        msg = `Złota Tarcza! ${teamName} zablokowali Czarną Dziurę (-2)!`;
+        banner = {
+          kind: "vabanque_win",
+          title: "🛡️ TARCZA OBRONIŁA!",
+          subtitle: `${teamName} ignorują Czarną Dziurę!`,
+          at: Date.now(),
+        };
+      } else {
+        steps = 2;
+        isBackAction = true;
+        moveType = "trap";
+        msg = `Czarna dziura! ${teamName} (${rawCount} trafień) cofają się o 2 pola!`;
+        banner = {
+          kind: "trap",
+          title: "CZARNA DZIURA! -2",
+          subtitle: `${teamName} wpadają w pułapkę!`,
+          at: Date.now(),
+        };
+      }
+    } else if (rawCount >= 4) {
+      banner = {
+        kind: "telepathy",
+        title: "CZYSTA TELEPATIA!",
+        subtitle: `${teamName} zgarniają +${steps} pól!`,
+        at: Date.now(),
+      };
+    } else if (nextHotStreak === 2) {
+      banner = {
+        kind: "battle",
+        title: "🔥 W GAZIE!",
+        subtitle: `${teamName} mają serię ${nextHotStreak} mocnych rund z rzędu!`,
+        at: Date.now(),
+      };
+    }
+
+    if (isBackAction) {
+      if (hasShield && tileType !== "TRAP") {
+        consumeShield();
+        moveType = "shield";
+        msg = `Złota Tarcza! ${teamName} nie cofają się!`;
+        banner = {
+          kind: "vabanque_win",
+          title: "🛡️ TARCZA OBRONIŁA!",
+          subtitle: `${teamName} nie spadają w tył!`,
+          at: Date.now(),
+        };
+      } else {
+        const bRes = walkBackward(boardTiles, oldPos, steps);
+        newPos = bRes.finalId;
+        newReturning = false;
+        lastMovePath = { teamId: tid, from: oldPos, steps: bRes.path, at: Date.now() };
+      }
+    } else if (steps > 0) {
+      const fRes = walkForward(boardTiles, oldPos, steps, {
+        rawCount,
+        startReturning: !!team.dungeonExitReady,
+        currentBridgeMode: bridgeMode,
+        triggerTurntableSpin: true,
+        teamId: tid,
+        teamName,
+      });
+
+      if (fRes.turntableEvent) {
+        lastTurntableEvent = fRes.turntableEvent;
+        extraUpdates["boardState/bridgeMode"] = fRes.finalBridgeMode;
+        extraUpdates["boardState/bridgeFlippedAt"] = Date.now();
+        if (fRes.finalBridgeMode === "shortcut") {
+          moveType = "turntable_shortcut";
+          msg =
+            fRes.turntableEvent.modeKind === "guaranteed_shortcut"
+              ? `🧭 ZWROTNICA (4+ trafienia!): ${teamName} gwarantują sobie SKRÓT DO KORONY (+${steps} pól)!`
+              : `🧭 ZWROTNICA 50/50: Los sprzyja ${teamName} — MOST OTWIERA SKRÓT DO KORONY!`;
+        } else {
+          moveType = "turntable_dungeon";
+          msg =
+            fRes.turntableEvent.modeKind === "forced_dungeon"
+              ? `🧭 ZWROTNICA (${rawCount} trafienie): Most kieruje ${teamName} prosto w PĘTLĘ LOCHÓW!`
+              : `🧭 ZWROTNICA 50/50: Pech! Most kieruje ${teamName} w PĘTLĘ LOCHÓW!`;
+        }
+        banner = null; // Na TV wchodzi dedykowana Ruletka Zwrotnicy!
+      }
+
+      if (fRes.overshoot > 0) {
+        if (hasShield) {
+          consumeShield();
+          newPos = finishId;
+          newReturning = false;
+          reachedFinish = true;
+          moveType = "shield";
+          lastMovePath = { teamId: tid, from: oldPos, steps: fRes.forwardPath, at: Date.now() };
+        } else {
+          newPos = fRes.finalId;
+          newReturning = false;
+          moveType = "overshoot";
+          lastMoveBounce = {
+            teamId: tid,
+            from: oldPos,
+            peak: finishId,
+            to: newPos,
+            forwardPath: fRes.forwardPath,
+            bouncePath: fRes.bouncePath,
+            at: Date.now(),
+          };
+          msg = `Za mocno! ${teamName} odbijają się od Mety o ${fRes.overshoot} pkt → pole #${newPos}!`;
+          banner = {
+            kind: "trap",
+            title: "ODBICIE OD METY!",
+            subtitle: `Za dużo o ${fRes.overshoot} pkt — ${teamName} cofają się!`,
+            at: Date.now(),
+          };
+        }
+      } else {
+        newPos = fRes.finalId;
+        newReturning = fRes.finalReturning;
+        reachedFinish = fRes.reachedFinish;
+        lastMovePath = { teamId: tid, from: oldPos, steps: fRes.forwardPath, at: Date.now() };
+      }
+    }
+
+    // Sprawdź pole REVERSE (←) po ruchu do przodu
+    let landedTile = getTileById(boardTiles, newPos);
+    if (!isBackAction && !lastMoveBounce && steps > 0 && newPos !== oldPos && landedTile?.type === "REVERSE") {
+      if (hasShield) {
+        consumeShield();
+        moveType = "shield";
+        msg = `Złota Tarcza! ${teamName} zablokowali Cofanie ruchu (←)!`;
+        banner = {
+          kind: "vabanque_win",
+          title: "🛡️ TARCZA OBRONIŁA!",
+          subtitle: `${teamName} zostają na polu #${newPos}!`,
+          at: Date.now(),
+        };
+      } else {
+        const revRes = walkBackward(boardTiles, newPos, steps);
+        const bouncePeak = newPos;
+        newPos = revRes.finalId;
+        newReturning = false;
+        moveType = "trap";
+        lastMoveBounce = {
+          teamId: tid,
+          from: oldPos,
+          peak: bouncePeak,
+          to: newPos,
+          forwardPath: lastMovePath?.steps || [],
+          bouncePath: revRes.path,
+          at: Date.now(),
+        };
+        msg = `Cofanie ruchu (←)! ${teamName} odbijają się w tył o ${steps} pól!`;
+        banner = {
+          kind: "trap",
+          title: "PUŁAPKA ← COFANIE!",
+          subtitle: `${teamName} cofają się w tył o ${steps} pól!`,
+          at: Date.now(),
+        };
+      }
+    }
+  }
+
+  // === ZAPADNIA LOCHÓW (▼): NATYCHMIASTOWY ZJAZD ZJEŻDŻALNIĄ NA POLE #2 (Z PRZODU LUB Z TYŁU!) ===
+  let finalTile = getTileById(boardTiles, newPos);
+  if (!reachedFinish && newPos !== oldPos && finalTile?.type === "TRAPDOOR") {
+    if (hasShield) {
+      consumeShield();
+      moveType = "shield";
+      msg = `🛡️ Złota Tarcza pękła i uratowała ${teamName} przed Zapadnią Lochów!`;
+      banner = {
+        kind: "vabanque_win",
+        title: "🛡️ TARCZA PRZED ZAPADNIĄ!",
+        subtitle: `${teamName} o włos uniknęli zjeżdżalni!`,
+        at: Date.now(),
+      };
+    } else {
+      const dropTo = finalTile.trapdoorDropTo ?? 2;
+      lastTrapdoorEvent = {
+        teamId: tid,
+        teamName,
+        fromTileId: finalTile.id,
+        toTileId: dropTo,
+        at: Date.now(),
+      };
+      newPos = dropTo;
+      newReturning = false;
+      finalTile = getTileById(boardTiles, newPos);
+      moveType = "trapdoor";
+      msg = `ZAPADNIA OTWARTA! ${teamName} wpadli na kratę i zjeżdżają zjeżdżalnią na pole #${dropTo}!`;
+      banner = {
+        kind: "trap",
+        title: "ZAPADNIA OTWARTA! ▼",
+        subtitle: `${teamName} lecą zjeżdżalnią prawie na Start!`,
+        at: Date.now(),
+      };
+    }
+  }
+
+  const order =
+    toArray(room.turnOrder).length > 0 ? toArray(room.turnOrder) : Object.keys(room.teams || {});
+  const curTurnIdx = room.turnIndex || 0;
+  const isLastInCycle = curTurnIdx >= order.length - 1;
+
+  const prevStats = room.stats || createEmptyStats();
+  const promptLabel = currentTurn.prompt?.label || currentTurn.prompt?.text || "";
+  const bestPrev = prevStats.bestRoundScore || { teamName: "", points: 0, promptLabel: "" };
+  const reportedPoints = isBackAction ? 0 : steps;
+  const nextStats = {
+    roundsPlayed: (prevStats.roundsPlayed || 0) + 1,
+    totalMatches: (prevStats.totalMatches || 0) + rawCount,
+    bestRoundScore:
+      reportedPoints > (bestPrev.points || 0)
+        ? { teamName, points: reportedPoints, promptLabel }
+        : bestPrev,
+    antiCheatViolations: prevStats.antiCheatViolations || {},
+  };
+
+  let nextFinalRound = room.finalRound
+    ? { active: !!room.finalRound.active, candidates: [...toArray(room.finalRound.candidates)] }
+    : null;
+
+  // ZASADA METY: dokładna liczba punktów + RÓWNA LICZBA TUR
+  if (reachedFinish) {
+    const candidate = { teamId: tid, teamName, score: rawCount, steps: reportedPoints, at: Date.now() };
+    const existingCandidates = nextFinalRound?.candidates || [];
+    const updatedCandidates = [...existingCandidates.filter((c) => c.teamId !== tid), candidate];
+
+    if (isLastInCycle || order.length <= 1) {
+      const winnerId = pickWinnerFromFinalCandidates(updatedCandidates) || tid;
+      const winnerName = getTeamDisplayName(winnerId, room.teams?.[winnerId], playersObj);
+      return {
+        ...extraUpdates,
+        [`teams/${tid}/position`]: finishId,
+        [`teams/${tid}/dungeonExitReady`]: false,
+        stats: nextStats,
+        finalRound: { active: false, candidates: updatedCandidates },
+        phase: "MOVE",
+        paused: false,
+        pausedRemainingMs: null,
+        winnerTeamId: null,
+        pendingWinnerTeamId: winnerId,
+        lastMoveText: `👑 ${teamName} weszli dokładnie na METĘ! Zwyciężają: ${winnerName}!`,
+        lastMoveType: "shortcut",
+        lastMovePoints: reportedPoints,
+        lastMovePath,
+        lastMoveBounce: null,
+        lastMoveBanner: {
+          kind: "telepathy",
+          title: "👑 MAMY ZWYCIĘZCĘ!",
+          subtitle: `${winnerName} zdobywają Koronę!`,
+          at: Date.now(),
+        },
+        lastChaosEvent: null,
+        lastTrapdoorEvent: null,
+        lastTurntableEvent,
+        lastMoveCommentary: getRoundCommentary({ count: rawCount, moveType: "win", seed }),
+      };
+    }
+
+    nextFinalRound = { active: true, candidates: updatedCandidates };
+    return {
+      ...extraUpdates,
+      [`teams/${tid}/position`]: finishId,
+      [`teams/${tid}/dungeonExitReady`]: false,
+      stats: nextStats,
+      finalRound: nextFinalRound,
+      phase: "MOVE",
+      paused: false,
+      pausedRemainingMs: null,
+      lastMoveText: `${teamName} weszli dokładnie na METĘ! Pozostałe drużyny dogrywają ostatnią turę!`,
+      lastMoveCommentary: getRoundCommentary({ count: rawCount, moveType: "finalRound", seed }),
+      lastMoveType: "shortcut",
+      lastMovePoints: reportedPoints,
+      lastMovePath,
+      lastMoveBounce: null,
+      lastChaosEvent: null,
+      lastTrapdoorEvent: null,
+      lastTurntableEvent,
+      lastMoveBanner: {
+        kind: "telepathy",
+        title: "META! OSTATNIA SZANSA!",
+        subtitle: `${teamName} na Mecie — reszta drużyn dogrywa kolejkę!`,
+        at: Date.now(),
+      },
+    };
+  }
+
+  extraUpdates[`teams/${tid}/position`] = newPos;
+  extraUpdates[`teams/${tid}/dungeonExitReady`] = !!newReturning;
+
+  // Efekty pól specjalnych po zatrzymaniu (Skrzynia Chaosu, Brama Schodów, Zwrotnica, Bitwa)
+  if (!lastTrapdoorEvent && newPos !== oldPos) {
+    if (finalTile?.type === "CHAOS") {
+      const chaosRoomSnap = {
+        ...room,
+        teams: {
+          ...room.teams,
+          [tid]: { ...team, position: newPos, hasShield, dungeonExitReady: newReturning },
+        },
+      };
+      const chaosRes = buildChaosOutcome(chaosRoomSnap, boardTiles, tid);
+      Object.assign(extraUpdates, chaosRes.updates);
+      lastChaosEvent = chaosRes.event;
+      moveType = "chaos";
+      msg = `SKRZYNIA CHAOSU! ${chaosRes.event.title} — ${chaosRes.event.summary}`;
+      banner = null;
+    } else if (finalTile?.type === "TURNTABLE") {
+      msg = `${teamName} stają dokładnie na ZWROTNICY MOSTU! W następnej turze grają o kierunek mostu (4+ = Korona)!`;
+      banner = {
+        kind: "battle",
+        title: "🧭 ZWROTNICA MOSTU!",
+        subtitle: `Następna runda ${teamName} decyduje: Korona czy Lochy!`,
+        at: Date.now(),
+      };
+    } else if (finalTile?.type === "STAIRS_GATE") {
+      msg = `${teamName} dotarli do BRAMY SCHODÓW! W następnej turze 5+ trafień z 8 słów = awans prosto pod Koronę!`;
+      banner = {
+        kind: "vabanque_win",
+        title: "🪜 BRAMA SCHODÓW!",
+        subtitle: `W następnej turze: min. 5 trafień = ucieczka z Lochów!`,
+        at: Date.now(),
+      };
+    } else if (finalTile?.type === "BRIDGE_GATE" && newReturning) {
+      msg += ` Dotarli do Bramy Powrotnej — w następnej turze wracają prosto na Zwrotnicę Mostu!`;
+    } else if (finalTile?.type === "BATTLE") {
+      msg += " Weszli na pole BITWA WSZYSTKICH — w ich kolejnej turze zagrają wszyscy!";
+      banner = {
+        kind: "battle",
+        title: "POLE BITWY!",
+        subtitle: `W kolejnej turze ${teamName} zagrają wszyscy naraz!`,
+        at: Date.now(),
+      };
+    }
+  }
+
+  if (nextFinalRound?.active && isLastInCycle && nextFinalRound.candidates.length > 0) {
+    const winnerId = pickWinnerFromFinalCandidates(nextFinalRound.candidates);
+    const winnerName = getTeamDisplayName(winnerId, room.teams?.[winnerId], playersObj);
+    return {
+      ...extraUpdates,
+      stats: nextStats,
+      finalRound: { active: false, candidates: nextFinalRound.candidates },
+      phase: "MOVE",
+      paused: false,
+      pausedRemainingMs: null,
+      winnerTeamId: null,
+      pendingWinnerTeamId: winnerId,
+      lastMoveText: `${msg} Koniec ostatniej kolejki — zwyciężają ${winnerName}!`,
+      lastMoveType: moveType === "overshoot" ? "trap" : "shortcut",
+      lastMovePoints: reportedPoints,
+      lastMovePath,
+      lastMoveBounce,
+      lastMoveBanner: {
+        kind: "telepathy",
+        title: "👑 KONIEC GRY!",
+        subtitle: `Zwyciężają ${winnerName}!`,
+        at: Date.now(),
+      },
+      lastChaosEvent: null,
+      lastTrapdoorEvent,
+      lastTurntableEvent,
+      lastMoveCommentary: getRoundCommentary({ count: rawCount, moveType: "win", seed }),
+    };
+  }
+
+  return {
+    ...extraUpdates,
+    stats: nextStats,
+    phase: "MOVE",
+    paused: false,
+    pausedRemainingMs: null,
+    lastMoveText: msg,
+    lastMoveCommentary: getRoundCommentary({ count: rawCount, moveType, seed }),
+    lastMoveType:
+      moveType === "overshoot" || moveType === "vabanque_fail" || moveType === "trapdoor"
+        ? "trap"
+        : moveType === "vabanque_win" || moveType === "shield" || moveType === "stairs_win"
+        ? "shortcut"
+        : moveType,
+    lastMovePoints: reportedPoints,
+    lastMovePath,
+    lastMoveBanner: banner,
+    lastMoveBounce,
+    lastChaosEvent,
+    lastTrapdoorEvent,
+    lastTurntableEvent,
+  };
+}
+
+export function buildApplyBattleResultsPatch(room, boardTiles) {
+  const currentTurn = room.currentTurn;
+  if (!room || !currentTurn) return null;
+
+  const playersObj = room.players || {};
+  const teamsObj = room.teams || {};
+  const results = currentTurn.battleResults || {};
+  const updates = {};
+  const movedParts = [];
+  const finishers = [...toArray(room.finalRound?.candidates)];
+  let totalBattleMatches = 0;
+
+  getAllPlayingPlayerIds(playersObj, teamsObj).forEach((pid) => {
+    const p = playersObj[pid];
+    if (!p) return;
+    updates[`players/${pid}/totalWordsSubmitted`] =
+      Number(p.totalWordsSubmitted || 0) + toArray(p.words).length;
+    updates[`players/${pid}/roundsTyped`] = Number(p.roundsTyped || 0) + 1;
+  });
+
+  const prevStats = room.stats || createEmptyStats();
+  const promptLabel = currentTurn.prompt?.label || currentTurn.prompt?.text || "";
+  let bestRoundScore = prevStats.bestRoundScore || { teamName: "", points: 0, promptLabel: "" };
+  const mult = currentTurn.globalDoublePoints ? 2 : 1;
+
+  Object.entries(results).forEach(([tid, r]) => {
+    const rawScore = toArray(r.matchedPairs).length;
+    const score = rawScore * mult;
+    totalBattleMatches += rawScore;
+    const prevStreak = Number(teamsObj[tid]?.hotStreak || 0);
+    updates[`teams/${tid}/hotStreak`] = rawScore >= 3 ? prevStreak + 1 : 0;
+
+    if (score > (bestRoundScore.points || 0)) {
+      bestRoundScore = { teamName: r.name, points: score, promptLabel };
+    }
+    if (score <= 0) return;
+
+    const curPos = teamsObj[tid]?.position || 0;
+    const bridgeMode = room.boardState?.bridgeMode || "shortcut";
+    const fRes = walkForward(boardTiles, curPos, score, {
+      rawCount: rawScore,
+      startReturning: !!teamsObj[tid]?.dungeonExitReady,
+      currentBridgeMode: bridgeMode,
+      triggerTurntableSpin: false,
+    });
+    let newPos = fRes.finalId;
+    let newRet = fRes.finalReturning;
+
+    // Jeśli drużyna wylądowała na Zapadni podczas Bitwy i nie ma tarczy -> spada na #2!
+    const landed = getTileById(boardTiles, newPos);
+    if (!fRes.reachedFinish && landed?.type === "TRAPDOOR") {
+      if (teamsObj[tid]?.hasShield) {
+        updates[`teams/${tid}/hasShield`] = false;
+        movedParts.push(`${r.name} +${score} (🛡️ Tarcza!)`);
+      } else {
+        newPos = landed.trapdoorDropTo ?? 2;
+        newRet = false;
+        movedParts.push(`${r.name} ▼ ZAPADNIA → #${newPos}!`);
+      }
+    } else if (fRes.reachedFinish) {
+      finishers.push({ teamId: tid, teamName: r.name, score: rawScore, steps: score, at: Date.now() });
+      movedParts.push(`${r.name} → META!`);
+    } else if (fRes.overshoot > 0) {
+      movedParts.push(`${r.name} odbicie → pole #${newPos}`);
+    } else {
+      movedParts.push(`${r.name} +${score}`);
+    }
+
+    updates[`teams/${tid}/position`] = newPos;
+    updates[`teams/${tid}/dungeonExitReady`] = !!newRet;
+  });
+
+  updates.stats = {
+    ...prevStats,
+    roundsPlayed: (prevStats.roundsPlayed || 0) + 1,
+    totalMatches: (prevStats.totalMatches || 0) + totalBattleMatches,
+    bestRoundScore,
+  };
+
+  if (finishers.length > 0) {
+    const winnerId = pickWinnerFromFinalCandidates(finishers);
+    const winnerName = getTeamDisplayName(winnerId, teamsObj[winnerId], playersObj);
+    return {
+      ...updates,
+      finalRound: { active: false, candidates: finishers },
+      phase: "MOVE",
+      paused: false,
+      pausedRemainingMs: null,
+      winnerTeamId: null,
+      pendingWinnerTeamId: winnerId,
+      lastMoveText: `👑 BITWA ROZSTRZYGNĘŁA MECZ! ${movedParts.join(" · ")}`,
+      lastMoveType: "shortcut",
+      lastMovePoints: totalBattleMatches,
+      lastMovePath: null,
+      lastMoveBounce: null,
+      lastTurntableEvent: null,
+      lastMoveBanner: {
+        kind: "telepathy",
+        title: "👑 MAMY ZWYCIĘZCĘ!",
+        subtitle: `${winnerName} zdobywają Koronę w Bitwie Wszystkich!`,
+        at: Date.now(),
+      },
+      lastMoveCommentary: getRoundCommentary({
+        count: finishers[0]?.score || 2,
+        moveType: "win",
+        seed: totalBattleMatches,
+      }),
+    };
+  }
+
+  return {
+    ...updates,
+    phase: "MOVE",
+    paused: false,
+    pausedRemainingMs: null,
+    lastMoveBounce: null,
+    lastTurntableEvent: null,
+    lastMoveType: movedParts.length > 0 ? "shortcut" : "normal",
+    lastMovePoints: totalBattleMatches,
+    lastMoveCommentary: getRoundCommentary({
+      count: totalBattleMatches,
+      moveType: "battle",
+      seed: prevStats.roundsPlayed || 0,
+    }),
+    lastMoveBanner: {
+      kind: "battle",
+      title: "BITWA ROZSTRZYGNIĘTA!",
+      subtitle:
+        movedParts.length > 0
+          ? movedParts.join(" · ")
+          : "Nikt nie zdobył wspólnych trafień!",
+      at: Date.now(),
+    },
+    lastMoveText:
+      movedParts.length > 0
+        ? `Bitwa Wszystkich! Ruchy: ${movedParts.join(" · ")}`
+        : "Bitwa Wszystkich bez wspólnych trafień — nikt się nie rusza!",
+  };
+}
+
+export function buildNextTurnPatch(room, boardTiles) {
+  if (!room) return null;
+  if (room.pendingWinnerTeamId) {
+    return {
+      phase: "FINISHED",
+      winnerTeamId: room.pendingWinnerTeamId,
+      pendingWinnerTeamId: null,
+      lastMoveBanner: null,
+      paused: false,
+      pausedRemainingMs: null,
+    };
+  }
+  const playersObj = room.players || {};
+  const teamsObj = room.teams || {};
+  const order =
+    toArray(room.turnOrder).length > 0 ? toArray(room.turnOrder) : Object.keys(teamsObj);
+  if (order.length === 0) return null;
+
+  const wasWarmup = !!room.currentTurn?.isWarmup;
+  const usedIds = toArray(room.usedPromptIds);
+  const usedWordCategories = toArray(room.usedWordCategories);
+  const lastWordCategory = room.lastWordCategory || null;
+  const customPrompts = toArray(room.customPrompts);
+
+  const playerResets = {};
+  Object.keys(playersObj).forEach((pid) => {
+    playerResets[`players/${pid}/ready`] = false;
+    playerResets[`players/${pid}/words`] = [];
+    playerResets[`players/${pid}/doneTyping`] = false;
+  });
+
+  const nextIdx = wasWarmup ? 0 : ((room.turnIndex || 0) + 1) % order.length;
+  const nextTeamId = order[nextIdx];
+  const pos = teamsObj[nextTeamId]?.position || 0;
+  const tile = getTileById(boardTiles, pos);
+
+  // === GLOBALNE EFEKTY CHAOSU (dla WSZYSTKICH drużyn przez pełną kolejkę!) ===
+  const ge = room.globalEffects || {};
+  const sabLeft = Number(ge.sabotage20TurnsLeft || 0);
+  const tabooLeft = Number(ge.doubleTabooTurnsLeft || 0);
+  const dpLeft = Number(ge.doublePointsTurnsLeft || 0);
+
+  const timerOverride = sabLeft > 0 ? 20 : null;
+  const extraTaboo = tabooLeft > 0;
+  const globalDoublePoints = dpLeft > 0;
+
+  const extraPatch = {};
+  if (sabLeft > 0) extraPatch["globalEffects/sabotage20TurnsLeft"] = sabLeft - 1;
+  if (tabooLeft > 0) extraPatch["globalEffects/doubleTabooTurnsLeft"] = tabooLeft - 1;
+  if (dpLeft > 0) extraPatch["globalEffects/doublePointsTurnsLeft"] = dpLeft - 1;
+
+  let effectiveType =
+    tile.type === "START" ||
+    tile.type === "FINISH" ||
+    tile.type === "REVERSE" ||
+    tile.type === "CHAOS" ||
+    tile.type === "TRAPDOOR" ||
+    tile.type === "BRIDGE_GATE"
+      ? "NORMAL"
+      : tile.type;
+
+  // Klątwa 4× Tabu z Chaosu działa na wszystkie normalne rundy (nie psuje Bitwy ani Bramy Schodów)
+  if (extraTaboo && effectiveType !== "BATTLE" && effectiveType !== "STAIRS_GATE") {
+    effectiveType = "TABOO";
+  }
+
+  const isBattleTurn = effectiveType === "BATTLE";
+  const isVaBanqueTile = effectiveType === "VA_BANQUE";
+  const isStairsGateTile = effectiveType === "STAIRS_GATE";
+
+  let { prompt, promptKind, nextUsedWordCategories, nextLastWordCategory } =
+    pickSmartPrompt(
+      effectiveType === "TURNTABLE" || isStairsGateTile ? "NORMAL" : effectiveType,
+      usedIds,
+      usedWordCategories,
+      lastWordCategory,
+      customPrompts
+    );
+
+  if (extraTaboo && effectiveType === "TABOO" && prompt) {
+    prompt = {
+      ...prompt,
+      forbidden: pickExtraTabooWords(prompt, 4),
+    };
+  }
+
+  const allPlayingIds = getAllPlayingPlayerIds(playersObj, teamsObj);
+  const teamPlayerIds = getTeamPlayers(playersObj, nextTeamId).map((p) => p.id);
+  const activeIds = isBattleTurn ? allPlayingIds : teamPlayerIds;
+  const otherIds = Object.keys(playersObj).filter(
+    (pid) => playersObj[pid]?.team !== nextTeamId
+  );
+  const hostId = Object.keys(playersObj).find((pid) => playersObj[pid]?.isHost) || activeIds[0];
+
+  const clairvoyantLeader = getClairvoyantLeader(playersObj);
+  const vipJudgeId =
+    !isBattleTurn &&
+    clairvoyantLeader &&
+    playersObj[clairvoyantLeader.id] &&
+    playersObj[clairvoyantLeader.id].team !== nextTeamId
+      ? clairvoyantLeader.id
+      : null;
+
+  const baseLimit = isStairsGateTile ? 8 : tile.wordLimit || (isBattleTurn ? 6 : 5);
+  const wordLimit = isBattleTurn
+    ? baseLimit
+    : getEffectiveWordLimit(baseLimit, teamPlayerIds.length);
+
+  return {
+    ...playerResets,
+    ...extraPatch,
+    phase: "READY",
+    paused: false,
+    pausedRemainingMs: null,
+    turnIndex: nextIdx,
+    usedPromptIds: [...usedIds, prompt.id],
+    usedWordCategories: nextUsedWordCategories,
+    lastWordCategory: nextLastWordCategory,
+    lastMovePath: null,
+    lastMoveBounce: null,
+    lastMoveBanner: null,
+    lastChaosEvent: null,
+    lastTrapdoorEvent: null,
+    lastTurntableEvent: null,
+    currentTurn: {
+      teamId: nextTeamId,
+      activePlayerIds: activeIds,
+      judgePlayerId: isBattleTurn ? hostId : vipJudgeId || otherIds[0] || activeIds[0],
+      tileType: effectiveType,
+      baseWordLimit: baseLimit,
+      wordLimit,
+      isWarmup: false,
+      roundTimeOverride: timerOverride,
+      doubleTaboo: extraTaboo && effectiveType === "TABOO",
+      globalDoublePoints,
+      vaBanqueActive: isVaBanqueTile,
+      vaBanqueLastChance: false,
+      vaBanqueTarget: isVaBanqueTile ? VA_BANQUE_TARGET : null,
+      stairsGateTarget: isStairsGateTile ? STAIRS_GATE_TARGET : null,
+      tileId: pos,
+      prompt,
+      promptKind,
+      endsAt: null,
+      countdownEndsAt: null,
+      matchedPairs: [],
+      battleResults: null,
+      activeBattleTeamId: null,
+      guesses: {},
+      antiCheatAlert: null,
+    },
+  };
+}
+
+export function buildReturnToLobbyPatch(room) {
+  const playersObj = room?.players || {};
+  const teamsObj = room?.teams || {};
+  const resets = {};
+  Object.keys(playersObj).forEach((pid) => {
+    resets[`players/${pid}/ready`] = false;
+    resets[`players/${pid}/words`] = [];
+    resets[`players/${pid}/doneTyping`] = false;
+    resets[`players/${pid}/clairvoyantHits`] = 0;
+    resets[`players/${pid}/clairvoyantTotal`] = 0;
+    resets[`players/${pid}/totalWordsSubmitted`] = 0;
+    resets[`players/${pid}/roundsTyped`] = 0;
+  });
+  Object.keys(teamsObj).forEach((tid) => {
+    resets[`teams/${tid}/position`] = 0;
+    resets[`teams/${tid}/hotStreak`] = 0;
+    resets[`teams/${tid}/usedLastChanceVaBanque`] = false;
+    resets[`teams/${tid}/hasShield`] = false;
+    resets[`teams/${tid}/dungeonExitReady`] = false;
+    resets[`teams/${tid}/nextTurnSabotage`] = null;
+  });
+  return {
+    ...resets,
+    phase: "LOBBY",
+    paused: false,
+    pausedRemainingMs: null,
+    finalRound: null,
+    reactions: null,
+    globalEffects: null,
+    currentTurn: null,
+    winnerTeamId: null,
+    pendingWinnerTeamId: null,
+    usedPromptIds: [],
+    usedWordCategories: [],
+    lastWordCategory: null,
+    stats: createEmptyStats(),
+    boardState: { bridgeMode: "shortcut", bridgeFlippedAt: null },
+    lastChaosEvent: null,
+    lastTrapdoorEvent: null,
+    lastTurntableEvent: null,
+    lastMovePath: null,
+    lastMoveBounce: null,
+    lastMoveBanner: null,
+    lastMoveText: "",
+    lastMoveCommentary: "",
+  };
+}
+
+export function buildPauseTogglePatch(room) {
+  if (!room) return null;
+  const isTimed = room.phase === "INPUT" || room.phase === "ALL_BATTLE";
+  if (!isTimed) return null;
+
+  if (!room.paused) {
+    const rem = Math.max(1000, (room.currentTurn?.endsAt || Date.now()) - Date.now());
+    return {
+      paused: true,
+      pausedRemainingMs: rem,
+    };
+  }
+  const rem = Math.max(1000, room.pausedRemainingMs || 15000);
+  return {
+    paused: false,
+    pausedRemainingMs: null,
+    "currentTurn/endsAt": Date.now() + rem,
+  };
+}

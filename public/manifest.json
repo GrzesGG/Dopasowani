@@ -1,0 +1,18 @@
+{
+  "name": "Dopasowani — Imprezowa gra telepatii",
+  "short_name": "Dopasowani",
+  "description": "Imprezowa gra skojarzeń na TV i telefony.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FFF6D6",
+  "theme_color": "#F59E0B",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
