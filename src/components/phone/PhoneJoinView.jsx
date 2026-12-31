@@ -3,7 +3,7 @@ import { ArrowRight, Sparkles, Eye, RefreshCw, Users, Crown, Lock, WifiOff } fro
 import { TEAMS_META, AVATARS_CATALOG, getAvatarEmoji, getTeamDisplayName } from "../../gameData";
 import { isPlayerCurrentlyOnline, FREE_PRO_PROMO } from "../../utils/storage";
 import { vibrate } from "../../utils/sound";
-import { GameLogo, MobileStageBackdrop, TeamPhotoMedallion } from "../CommonUI";
+import { GameLogo, MobileStageBackdrop, TeamPhotoMedallion, BuildBadge } from "../CommonUI";
 
 export default function PhoneJoinView({
   roomCode,
@@ -59,6 +59,17 @@ export default function PhoneJoinView({
       setTab("spectator");
     }
   }, [isLobby, tab]);
+
+  useEffect(() => {
+    if (!isDuel || tab !== "player") return;
+    const blueCnt = existingPlayersList.filter((p) => p.role !== "spectator" && p.team === "blue").length;
+    const redCnt = existingPlayersList.filter((p) => p.role !== "spectator" && p.team === "red").length;
+    if ((selectedTeam !== "blue" && selectedTeam !== "red") || (selectedTeam === "blue" && blueCnt >= 1 && redCnt === 0)) {
+      setSelectedTeam("red");
+    } else if (selectedTeam === "red" && redCnt >= 1 && blueCnt === 0) {
+      setSelectedTeam("blue");
+    }
+  }, [isDuel, tab, selectedTeam, existingPlayersList.length]);
 
   function handleSubmit(e) {
     e.preventDefault();
@@ -118,7 +129,7 @@ export default function PhoneJoinView({
                       : "bg-white/10 text-amber-100 border-amber-200/30"
                   }`}
                 >
-                  ⚔️ 1v1 UNIKAT
+                  ⚔️ 1v1 ZASŁONA
                 </button>
               </div>
             </div>
@@ -126,9 +137,7 @@ export default function PhoneJoinView({
             <div className={`px-3 py-1 rounded-full border-2 border-amber-950 text-[11px] font-black ${
               isDuel ? "bg-rose-200 text-amber-950" : "bg-sky-100 text-sky-950"
             }`}>
-              {isDuel ? "⚔️ Tryb: POJEDYNEK 1v1 (2 graczy · Unikat)" : "👥 Tryb: DRUŻYNY (2–3 os. w drużynie)"}
-            </div>
-          )" : "👥 Tryb: DRUŻYNY (2–3 os. w drużynie)"}
+              {isDuel ? "⚔️ Tryb: 1v1 ZASŁONA I STRZAŁ (2 graczy)" : "👥 Tryb: DRUŻYNY (2–3 os. w drużynie)"}
             </div>
           )}
           {FREE_PRO_PROMO && (
@@ -521,6 +530,7 @@ export default function PhoneJoinView({
           </button>
         )}
       </div>
+      <BuildBadge />
     </MobileStageBackdrop>
   );
 }

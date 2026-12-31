@@ -366,7 +366,7 @@ export const KLASYCZNA_TILES = [
 ];
 
 
-// Dedykowana wersja Klasycznej 2.5D WYŁĄCZNIE dla trybu Pojedynek 1v1 ("Unikat 1v1"):
+// Dedykowana wersja Klasycznej 2.5D WYŁĄCZNIE dla trybu Pojedynek 1v1 ("Zasłona i Strzał"):
 // - ZERO pól BITWA (BATTLE) i COFANIE (REVERSE) — każda runda to pojedynek obu graczy!
 // - Limity 5–6 słów (4–5 na Szybkiej Piłce), żeby tempo było szybkie i przyjemne do wspólnej oceny.
 // - Zwykła mapa KLASYCZNA_TILES powyżej pozostaje w 100% NIETKNIĘTA dla trybu drużynowego!
@@ -402,13 +402,13 @@ export const KLASYCZNA_1V1_TILES = [
 ];
 
 export const TILE_INFO_1V1 = {
-  START:     { label: "Start",            short: "START", color: "#92400E", bg: "#FEF3C7", desc: "Start pojedynku 1v1." },
-  NORMAL:    { label: "Unikat (5–6)",     short: "5–6",   color: "#1D4ED8", bg: "#DBEAFE", desc: "Obaj wpisujecie skojarzenia. Zderzenie (to samo słowo) = 0 pkt! Każdy idzie o swoje unikaty." },
-  TABOO:     { label: "Zakazane (Tabu)",  short: "TABU",  color: "#C2410C", bg: "#FFEDD5", desc: "2 oczywiste słowa zakazane (0 pkt za użycie)." },
-  FAST:      { label: "Szybka piłka",     short: "x2",    color: "#A16207", bg: "#FEF08A", desc: "20 sek. (4 słowa), ale każdy unikat liczy się ×2!" },
-  SHORTCUT:  { label: "Skrót (Bonus +2)", short: "+2",    color: "#7E22CE", bg: "#F3E8FF", desc: "Gospodarz: 0 zderzeń i min. 3 unikaty = bonus +2 pola!" },
-  TRAP:      { label: "Czarna dziura",    short: "-2",    color: "#B91C1C", bg: "#FEE2E2", desc: "Gospodarz: 0 lub 1 unikat = cofka o 2 pola (rywal idzie normalnie)." },
-  VA_BANQUE: { label: "Va Banque",        short: "VA B.", color: "#78350F", bg: "#FDE047", desc: "Gospodarz: min. 4 unikaty = +2 bonus! Mniej niż 4 = 0 pkt i -1 pole (rywal idzie normalnie)." },
+  START:     { label: "Start",            short: "START", color: "#92400E", bg: "#FEF3C7", desc: "Start pojedynku 1v1: Zasłona i Strzał." },
+  NORMAL:    { label: "Zasłona i Strzał", short: "5–6",   color: "#1D4ED8", bg: "#DBEAFE", desc: "Nadawca wpisuje skojarzenia. Strzelec celuje w 1 pewniaka! Trafienie = przechwyt +2, pudło = bonus +2 za blef." },
+  TABOO:     { label: "Zakazane (Tabu)",  short: "TABU",  color: "#C2410C", bg: "#FFEDD5", desc: "2 słowa zakazane (0 pkt). Strzelec może obstawić, że Nadawca wpadnie w Tabu (+1 bonus)!" },
+  FAST:      { label: "Szybka piłka",     short: "x2",    color: "#A16207", bg: "#FEF08A", desc: "Tylko 20 sek. (4 słowa), ale punkty z rundy liczą się ×2!" },
+  SHORTCUT:  { label: "Skrót (Bonus +2)", short: "+2",    color: "#7E22CE", bg: "#F3E8FF", desc: "Gospodarz pola: wygra rundę (utrzyma zasłonę lub trafi strzał) = bonus +2 pola!" },
+  TRAP:      { label: "Czarna dziura",    short: "-2",    color: "#B91C1C", bg: "#FEE2E2", desc: "Gospodarz pola: przegra rundę = cofka o 2 pola (rywal idzie normalnie)." },
+  VA_BANQUE: { label: "Va Banque",        short: "VA B.", color: "#78350F", bg: "#FDE047", desc: "Gospodarz pola: wygra rundę = +2 bonus! Przegra = -1 pole." },
   FINISH:    { label: "Meta",             short: "META",  color: "#B45309", bg: "#FCD34D", desc: "Dokładna liczba punktów na Metę (nadmiar odbija w tył)!" },
 };
 

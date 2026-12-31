@@ -166,7 +166,7 @@ export default function PhoneLobbyView({
           {isSpectator ? "Jesteś na Widowni!" : "Jesteś w Lobby"}
         </div>
         <h2 className="text-2xl font-display font-bold">
-          {isSpectator ? "Szykuj się na show!" : isDuel ? "Pojedynek 1v1 (Unikat)" : "Przygotujcie drużynę!"}
+          {isSpectator ? "Szykuj się na show!" : isDuel ? "Pojedynek 1v1 (Zasłona i Strzał)" : "Przygotujcie drużynę!"}
         </h2>
       </div>
 
@@ -197,12 +197,12 @@ export default function PhoneLobbyView({
                   : "bg-white border-amber-900/35 text-amber-900/80"
               }`}
             >
-              ⚔️ 1v1 Unikat (2 os.)
+              ⚔️ 1v1 Zasłona (2 os.)
             </button>
           </div>
           <p className="text-[11px] font-bold text-amber-900 text-center leading-snug">
             {isDuel
-              ? "Obaj piszecie naraz! Takie samo słowo = 0 pkt. Każdy idzie o tyle pól, ile zdobędzie unikatów (mapa Klasyczna 1v1)."
+              ? "Na zmianę: 🛡️ Nadawca wpisuje skojarzenia, a 🎯 Strzelec celuje w 1 pewniaka (kradnie pkt!)."
               : "Wspólne słowa drużyny = +1 pkt. Dobierzcie się po 2–3 osoby."}
           </p>
         </div>
@@ -211,7 +211,7 @@ export default function PhoneLobbyView({
           isDuel ? "bg-rose-100 text-amber-950" : "bg-sky-100 text-sky-950"
         }`}>
           {isDuel
-            ? "⚔️ Tryb: POJEDYNEK 1v1 — pisz INACZEJ niż rywal!"
+            ? "⚔️ Tryb: 1v1 ZASŁONA I STRZAŁ (role na zmianę)!"
             : "👥 Tryb: DRUŻYNY — szukacie wspólnych słów!"}
         </div>
       )}

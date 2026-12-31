@@ -194,78 +194,155 @@ export default function PhoneJudgeView({
 
   if (mode === "DUEL_JUDGE" && currentTurn?.duelVariant === "cover_shot" && currentTurn?.coverShotState) {
     const cs = currentTurn.coverShotState;
-    const bd = computeCoverShotBreakdown(cs, forbidden, currentTurn.tileType);
+    const hostTid = currentTurn.hostTeamId || currentTurn.teamId || "blue";
+    const bd = computeCoverShotBreakdown(cs, forbidden, currentTurn.tileType, hostTid);
+    const judgeName = playersObj[currentTurn.judgePlayerId]?.name || "Niebieski";
+
     return (
       <div className="game-card-3d rounded-3xl p-4 space-y-3 my-auto">
         <div className="flex justify-center">
           <PromptMiniCard prompt={currentTurn.prompt} tileType={currentTurn.tileType} compact />
         </div>
+
         <div className="text-center space-y-1">
+          <div className="inline-block px-2.5 py-0.5 rounded-full bg-blue-200 border border-blue-900 text-blue-950 text-[10px] font-black">
+            {isJudge ? "⚖ Jesteś Sędzią (Niebieski)" : `⚖ Sędzia (Niebieski): ${judgeName}`}
+          </div>
           <div className="text-xs font-black uppercase text-amber-900">
             🛡️ Zasłona i Strzał — wynik rundy
           </div>
           <div className="text-sm font-bold text-amber-950">
             Strzał <b>{bd.shooter.name}</b>: „{bd.shotWord || "—"}” →{" "}
             <span className={bd.hit ? "text-rose-700 font-black" : "text-emerald-700 font-black"}>
-              {bd.hit ? "TRAFIONY! 🎯" : "CHYBIONY (Zasłona) 🛡️"}
+              {bd.hit ? "TRAFIONY! 🎯" : bd.validCount > 0 ? "CHYBIONY (Zasłona) 🛡️" : "Brak ważnych słów"}
             </span>
           </div>
+          {currentTurn.tileType === "TABOO" && bd.shooter.tabooCall && (
+            <div className={`inline-block px-2.5 py-0.5 rounded-lg border text-[11px] font-black ${
+              bd.tabooCallCorrect ? "bg-orange-200 border-orange-800 text-orange-950" : "bg-slate-100 border-slate-400 text-slate-700"
+            }`}>
+              {bd.tabooCallCorrect ? "🚫 Zakład Tabu: trafiony!" : "🚫 Zakład Tabu: pudło"}
+            </div>
+          )}
         </div>
 
-        {isJudge && (
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => onSetCoverForceResult?.("hit")}
-              className={`py-2 rounded-xl border-2 border-amber-950 text-xs font-black ${
-                bd.hit ? "bg-rose-500 text-white" : "bg-white text-amber-950"
-              }`}
-            >
-              🎯 Trafił (+{bd.shooterDelta})
-            </button>
-            <button
-              type="button"
-              onClick={() => onSetCoverForceResult?.("miss")}
-              className={`py-2 rounded-xl border-2 border-amber-950 text-xs font-black ${
-                !bd.hit ? "bg-emerald-400 text-amber-950" : "bg-white text-amber-950"
-              }`}
-            >
-              🛡️ Pudło (+{bd.senderDelta})
-            </button>
+        {(bd.bonusNoteSender || bd.bonusNoteShooter) && (
+          <div className="flex flex-wrap justify-center gap-1.5 text-[11px] font-black">
+            {bd.bonusNoteSender && (
+              <span className="px-2 py-0.5 rounded-lg bg-amber-300 border border-amber-950">
+                {bd.sender.name}: {bd.bonusNoteSender}
+              </span>
+            )}
+            {bd.bonusNoteShooter && (
+              <span className="px-2 py-0.5 rounded-lg bg-amber-300 border border-amber-950">
+                {bd.shooter.name}: {bd.bonusNoteShooter}
+              </span>
+            )}
           </div>
         )}
 
-        <div className="space-y-1 max-h-40 overflow-y-auto">
-          {bd.senderWords.map((w, idx) => {
-            const st = bd.statuses[idx];
-            return (
+        {isJudge ? (
+          <>
+            <div className="grid grid-cols-3 gap-1.5">
               <button
-                key={idx}
                 type="button"
-                disabled={!isJudge}
-                onClick={() => onToggleCoverReject?.(idx)}
-                className={`w-full px-3 py-1.5 rounded-xl border-2 text-xs font-bold flex justify-between ${
-                  st === "rejected"
-                    ? "bg-slate-200 border-slate-500 line-through"
-                    : st === "taboo"
-                    ? "bg-orange-200 border-orange-700 line-through"
-                    : "bg-emerald-100 border-emerald-700"
+                onClick={() => { vibrate(12); onSetCoverForceResult?.("auto"); }}
+                className={`py-2 rounded-xl border-2 border-amber-950 text-[11px] font-black ${
+                  bd.overrideMode === "auto" ? "bg-amber-300 text-amber-950" : "bg-white text-amber-900"
                 }`}
               >
-                <span>{idx + 1}. {w}</span>
-                <span>{st === "rejected" ? "✗ 0" : st === "taboo" ? "TABU" : "✓"}</span>
+                Auto
               </button>
-            );
-          })}
-        </div>
+              <button
+                type="button"
+                onClick={() => { vibrate(12); onSetCoverForceResult?.("hit"); }}
+                className={`py-2 rounded-xl border-2 border-amber-950 text-[11px] font-black ${
+                  bd.overrideMode === "hit" ? "bg-rose-500 text-white" : "bg-white text-amber-950"
+                }`}
+              >
+                🎯 Trafił
+              </button>
+              <button
+                type="button"
+                onClick={() => { vibrate(12); onSetCoverForceResult?.("miss"); }}
+                className={`py-2 rounded-xl border-2 border-amber-950 text-[11px] font-black ${
+                  bd.overrideMode === "miss" ? "bg-emerald-400 text-amber-950" : "bg-white text-amber-950"
+                }`}
+              >
+                🛡️ Pudło
+              </button>
+            </div>
 
-        {isJudge && (
+            <div className="text-[10px] font-bold text-center text-amber-800">
+              Kliknij słowo Nadawcy, aby odrzucić bzdurę / przywrócić:
+            </div>
+
+            <div className="space-y-1 max-h-44 overflow-y-auto">
+              {bd.senderWords.length === 0 ? (
+                <div className="text-xs font-bold text-amber-800/60 italic py-3 text-center">
+                  Brak wpisanych słów Nadawcy
+                </div>
+              ) : (
+                bd.senderWords.map((w, idx) => {
+                  const st = bd.statuses[idx];
+                  const isHitWord = bd.hit && bd.hitWordIdx === idx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={st === "taboo"}
+                      onClick={() => { vibrate(12); onToggleCoverReject?.(idx); }}
+                      className={`w-full px-3 py-1.5 rounded-xl border-2 text-xs font-bold flex justify-between items-center gap-2 ${
+                        isHitWord
+                          ? "bg-rose-200 border-rose-700 text-rose-950"
+                          : st === "rejected"
+                          ? "bg-slate-200 border-slate-500 text-slate-600 line-through"
+                          : st === "taboo"
+                          ? "bg-orange-200 border-orange-700 text-orange-950 line-through opacity-80"
+                          : "bg-emerald-100 border-emerald-700 text-emerald-950"
+                      }`}
+                    >
+                      <span className="truncate">{idx + 1}. {w}</span>
+                      <span className="shrink-0 no-underline text-[10px] font-black">
+                        {isHitWord ? "🎯 TRAF" : st === "rejected" ? "✗ 0" : st === "taboo" ? "TABU" : "✓"}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onApproveDuel}
+              className="w-full py-3.5 rounded-2xl bg-emerald-400 btn-3d font-display font-bold text-base leading-tight"
+            >
+              ZATWIERDŹ ({bd.sender.name}: {bd.senderDelta >= 0 ? `+${bd.senderDelta}` : bd.senderDelta} · {bd.shooter.name}: {bd.shooterDelta >= 0 ? `+${bd.shooterDelta}` : bd.shooterDelta}) →
+            </button>
+          </>
+        ) : (
+          <div className="text-center py-3 space-y-2">
+            <p className="text-xs font-bold text-amber-800 leading-snug">
+              Spójrzcie na ekran TV i ustalcie razem na głos. <b>{judgeName} (Niebieski ⚖)</b> zatwierdza wynik i rusza pionki!
+            </p>
+            <div className="flex justify-center gap-2 text-xs font-black">
+              <span className="px-3 py-1 rounded-xl bg-blue-100 border border-blue-700 text-blue-950">
+                {bd.sender.name}: {bd.senderDelta >= 0 ? `+${bd.senderDelta}` : bd.senderDelta}
+              </span>
+              <span className="px-3 py-1 rounded-xl bg-rose-100 border border-rose-700 text-rose-950">
+                {bd.shooter.name}: {bd.shooterDelta >= 0 ? `+${bd.shooterDelta}` : bd.shooterDelta}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {me.isHost && (
           <button
             type="button"
-            onClick={onApproveDuel}
-            className="w-full py-3.5 rounded-2xl bg-emerald-400 btn-3d font-display font-bold text-base"
+            onClick={onReturnToLobby}
+            className="w-full text-xs font-bold text-amber-800 underline flex items-center justify-center gap-1 pt-1"
           >
-            ZATWIERDŹ ({bd.sender.name}: +{bd.senderDelta} · {bd.shooter.name}: +{bd.shooterDelta}) →
+            <RotateCcw className="w-3.5 h-3.5" /> Wróć do Lobby
           </button>
         )}
       </div>

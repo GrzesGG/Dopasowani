@@ -69,6 +69,7 @@ import {
   TeamPhotoMedallion,
   TeamPhotoPolaroid,
   QrOverlayModal,
+  BuildBadge,
   FloatingReactionsLayer,
   GalaAwardsGrid,
 } from "./CommonUI";
@@ -547,7 +548,7 @@ export default function TvGameScreens({
 
                   <div className="text-xs font-bold text-amber-900 bg-amber-100/85 px-3 py-2 rounded-xl border border-amber-300 space-y-1">
                     <div>
-                      <b>{isDuel ? "Klasyczna 1v1 (Unikat)" : currentMap.name}</b> ({!isDuel && currentMap.hasBridge ? "51 pól" : `${tiles.length} pól`}) · Czas:{" "}
+                      <b>{isDuel ? "Klasyczna 1v1 (Zasłona)" : currentMap.name}</b> ({!isDuel && currentMap.hasBridge ? "51 pól" : `${tiles.length} pól`}) · Czas:{" "}
                       <b>{room.settings?.roundTimeSec || 40}s</b>
                     </div>
                     <div className="flex flex-wrap gap-1">
@@ -626,9 +627,9 @@ export default function TvGameScreens({
                   <div className="px-3 py-2 rounded-2xl bg-amber-50 border-2 border-amber-900/35 text-xs font-bold text-amber-950 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
                     {isDuel ? (
                       <>
-                        <span><b>1.</b> Obaj wpisujecie skojarzenia</span>
-                        <span><b>2.</b> Takie samo słowo = <b>0 pkt (Zderzenie)</b></span>
-                        <span><b>3.</b> Nadawca pisze skojarzenia, Strzelec celuje w 1 pewniaka!</span>
+                        <span><b>1.</b> 🛡️ Nadawca wpisuje skojarzenia (na zmianę)</span>
+                        <span><b>2.</b> 🎯 Strzelec zgaduje 1 „pewniaka” (kradnie pkt!)</span>
+                        <span><b>3.</b> ⚖ Sędzia: <b>zawsze Niebieski</b></span>
                       </>
                     ) : (
                       <>
@@ -800,7 +801,7 @@ export default function TvGameScreens({
                     size="sm"
                   />
                 )}
-                {isDuel ? "⚔️ POJEDYNEK 1v1 — UNIKAT" : currentTurn.tileType === "BATTLE" ? "BITWA WSZYSTKICH!" : activeTeamName}
+                {isDuel ? "⚔️ 1v1: ZASŁONA I STRZAŁ" : currentTurn.tileType === "BATTLE" ? "BITWA WSZYSTKICH!" : activeTeamName}
               </span>
               <span className="tv-pill px-4 py-2 rounded-2xl font-display font-bold text-xl md:text-2xl text-blue-900">
                 {currentTurn.wordLimit || 5} SŁÓW
@@ -927,7 +928,7 @@ export default function TvGameScreens({
                         size="sm"
                       />
                     )}
-                    {room.phase === "DUEL_INPUT" ? "⚔️ 1v1 UNIKAT (pisz INACZEJ!)" : room.phase === "ALL_BATTLE" ? "BITWA WSZYSTKICH!" : activeTeamName}
+                    {room.phase === "DUEL_INPUT" ? `⚔️ ZASŁONA: ${getTeamDisplayName(currentTurn.senderTeamId || "blue", teamsObj[currentTurn.senderTeamId || "blue"], playersObj)} · STRZAŁ: ${getTeamDisplayName((currentTurn.senderTeamId || "blue") === "blue" ? "red" : "blue", teamsObj[(currentTurn.senderTeamId || "blue") === "blue" ? "red" : "blue"], playersObj)}` : room.phase === "ALL_BATTLE" ? "BITWA WSZYSTKICH!" : activeTeamName}
                   </span>
                   <span className="tv-pill px-4 py-1.5 rounded-xl font-black text-base md:text-lg text-blue-950">
                     Limit: {currentTurn.wordLimit || 5} słów
@@ -1097,9 +1098,19 @@ export default function TvGameScreens({
                     >
                       {p.name}
                     </span>
-                    {isFinished ? (
+                    {room.phase === "DUEL_INPUT" && currentTurn.duelVariant === "cover_shot" && p.team !== currentTurn.senderTeamId ? (
+                      p.doneTyping ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-xs font-black flex items-center gap-1">
+                          <Check className="w-3.5 h-3.5 stroke-[3]" /> 🎯 STRZAŁ ODDANY
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full bg-rose-100 border border-rose-700 text-rose-900 text-xs font-black">
+                          🎯 Celuje…
+                        </span>
+                      )
+                    ) : isFinished ? (
                       <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-xs font-black flex items-center gap-1">
-                        <Check className="w-3.5 h-3.5 stroke-[3]" /> GOTOWE ({count})
+                        <Check className="w-3.5 h-3.5 stroke-[3]" /> {room.phase === "DUEL_INPUT" && currentTurn.duelVariant === "cover_shot" ? `🛡️ GOTOWE (${count})` : `GOTOWE (${count})`}
                       </span>
                     ) : (
                       <div className="flex gap-1">
@@ -1127,42 +1138,107 @@ export default function TvGameScreens({
         {room.phase === "DUEL_JUDGE" && currentTurn?.duelVariant === "cover_shot" && currentTurn?.coverShotState && (() => {
           const cs = currentTurn.coverShotState;
           const forb = currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
-          const bd = computeCoverShotBreakdown(cs, forb, currentTurn.tileType);
+          const hostTid = currentTurn.hostTeamId || currentTurn.teamId || "blue";
+          const bd = computeCoverShotBreakdown(cs, forb, currentTurn.tileType, hostTid);
+          const judgeName = playersObj[currentTurn.judgePlayerId]?.name || "Niebieski";
           return (
-            <div className="w-full max-w-5xl h-full game-panel rounded-3xl p-5 flex flex-col gap-4 overflow-hidden">
-              <div className="flex items-center justify-between border-b-2 border-amber-200 pb-3 flex-wrap gap-2">
-                <h2 className="text-2xl md:text-3xl font-display font-bold">
-                  ⚔️ 1v1: ZASŁONA I STRZAŁ
-                </h2>
-                <PromptMiniCard prompt={currentTurn.prompt} tileType={currentTurn.tileType} />
+            <div className="w-full max-w-5xl h-full game-panel rounded-3xl p-5 flex flex-col gap-3 overflow-hidden">
+              <div className="shrink-0 flex items-center justify-between border-b-2 border-amber-200 pb-2.5 flex-wrap gap-2">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <h2 className="text-2xl md:text-3xl font-display font-bold">
+                    ⚔️ 1v1: ZASŁONA I STRZAŁ
+                  </h2>
+                  <PromptMiniCard prompt={currentTurn.prompt} tileType={currentTurn.tileType} />
+                </div>
+                <span className="text-xs md:text-sm font-black bg-blue-200 px-3.5 py-1.5 rounded-xl border-2 border-blue-900 text-blue-950 flex items-center gap-1.5">
+                  <Gavel className="w-4 h-4" /> Sędzia (Niebieski): {judgeName}
+                </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1 min-h-0">
-                <div className="rounded-3xl border-4 border-amber-950 bg-blue-50 p-4 flex flex-col gap-2">
-                  <div className="flex justify-between items-center font-display font-bold text-xl">
-                    <span>🛡️ Nadawca: {bd.sender.name}</span>
-                    <span className="px-3 py-1 rounded-xl bg-white border-2 border-amber-950">+{bd.senderDelta}</span>
+
+              <div className="shrink-0 flex flex-wrap items-center justify-center gap-2 text-xs font-black">
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-200 border border-emerald-800 text-emerald-950">🟩 Ważne słowo</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-rose-200 border border-rose-800 text-rose-950">🎯 Przechwycone</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-slate-200 border border-slate-600 text-slate-800">⬜ Odrzucone / Tabu</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1 min-h-0 overflow-hidden">
+                <div className="rounded-3xl border-4 border-amber-950 bg-blue-50 p-4 flex flex-col gap-2 min-h-0 overflow-hidden shadow-[0_6px_0_#78350F]">
+                  <div className="shrink-0 flex justify-between items-center font-display font-bold text-xl gap-2">
+                    <span className="truncate">🛡️ Nadawca: {bd.sender.name}</span>
+                    <span className={`px-3 py-1 rounded-xl border-2 border-amber-950 shrink-0 ${bd.senderDelta < 0 ? "bg-red-500 text-white" : "bg-white"}`}>
+                      {bd.senderDelta >= 0 ? `+${bd.senderDelta}` : bd.senderDelta}
+                    </span>
                   </div>
-                  <div className="flex-1 overflow-y-auto space-y-1.5">
-                    {bd.senderWords.map((w, i) => (
-                      <div key={i} className="px-3 py-1.5 rounded-xl bg-white border-2 border-amber-900/50 font-bold">
-                        {i + 1}. {w}
+                  {bd.bonusNoteSender && (
+                    <div className="shrink-0 text-xs font-black text-center px-2 py-1 rounded-xl bg-amber-300 border-2 border-amber-950 text-amber-950">
+                      {bd.bonusNoteSender}
+                    </div>
+                  )}
+                  <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
+                    {bd.senderWords.length === 0 ? (
+                      <div className="text-sm font-bold text-amber-900/60 italic py-6 text-center">
+                        Brak wpisanych słów
                       </div>
-                    ))}
+                    ) : (
+                      bd.senderWords.map((w, i) => {
+                        const st = bd.statuses[i];
+                        const isShotHit = bd.hit && bd.hitWordIdx === i;
+                        const cls = isShotHit
+                          ? "bg-rose-200 border-rose-700 text-rose-950 ring-2 ring-rose-500"
+                          : st === "valid"
+                          ? "bg-emerald-100 border-emerald-700 text-emerald-950"
+                          : st === "taboo"
+                          ? "bg-orange-200 border-orange-700 text-orange-950 line-through"
+                          : "bg-slate-200 border-slate-500 text-slate-600 line-through";
+                        const tag = isShotHit ? "🎯 TRAF!" : st === "valid" ? "✓" : st === "taboo" ? "TABU 0" : "✗ 0";
+                        return (
+                          <div key={i} className={`px-3.5 py-2 rounded-xl border-2 font-bold text-base md:text-lg flex items-center justify-between gap-2 ${cls}`}>
+                            <span className="truncate">{i + 1}. {w}</span>
+                            <span className="text-xs font-black px-2 py-0.5 rounded-lg bg-white/80 shrink-0 no-underline">{tag}</span>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
-                <div className="rounded-3xl border-4 border-amber-950 bg-rose-50 p-4 flex flex-col flex-col justify-between gap-3">
-                  <div className="flex justify-between items-center font-display font-bold text-xl">
-                    <span>🎯 Strzelec: {bd.shooter.name}</span>
-                    <span className="px-3 py-1 rounded-xl bg-white border-2 border-amber-950">+{bd.shooterDelta}</span>
+
+                <div className="rounded-3xl border-4 border-amber-950 bg-rose-50 p-4 flex flex-col justify-between gap-3 min-h-0 overflow-hidden shadow-[0_6px_0_#78350F]">
+                  <div className="shrink-0 flex justify-between items-center font-display font-bold text-xl gap-2">
+                    <span className="truncate">🎯 Strzelec: {bd.shooter.name}</span>
+                    <span className={`px-3 py-1 rounded-xl border-2 border-amber-950 shrink-0 ${bd.shooterDelta < 0 ? "bg-red-500 text-white" : "bg-white"}`}>
+                      {bd.shooterDelta >= 0 ? `+${bd.shooterDelta}` : bd.shooterDelta}
+                    </span>
                   </div>
-                  <div className="p-5 rounded-2xl bg-white border-[3px] border-amber-950 text-center space-y-2 my-auto">
+                  {bd.bonusNoteShooter && (
+                    <div className="shrink-0 text-xs font-black text-center px-2 py-1 rounded-xl bg-amber-300 border-2 border-amber-950 text-amber-950">
+                      {bd.bonusNoteShooter}
+                    </div>
+                  )}
+                  <div className="p-5 rounded-2xl bg-white border-[3px] border-amber-950 text-center space-y-2 my-auto shadow-inner">
                     <div className="text-xs font-black uppercase text-amber-800">Oddany strzał</div>
-                    <div className="text-3xl md:text-4xl font-display font-bold text-amber-950">
+                    <div className="text-3xl md:text-5xl font-display font-bold text-amber-950 break-words">
                       {bd.shotWord || "—"}
                     </div>
-                    <div className={`text-lg font-black ${bd.hit ? "text-rose-600" : "text-emerald-700"}`}>
-                      {bd.hit ? "🎯 PRZECHWYCONO!" : "🛡️ ZASŁONA UTRZYMANA (+2 blef)"}
+                    <div className={`text-lg md:text-xl font-black ${bd.hit ? "text-rose-600" : "text-emerald-700"}`}>
+                      {bd.hit ? "🎯 PRZECHWYCONO!" : bd.validCount > 0 ? "🛡️ ZASŁONA UTRZYMANA (+2 blef)" : "Brak ważnych słów Nadawcy"}
                     </div>
+                    {currentTurn.tileType === "TABOO" && bd.shooter.tabooCall && (
+                      <div className={`inline-block px-3 py-1 rounded-xl border-2 text-xs font-black ${
+                        bd.tabooCallCorrect
+                          ? "bg-orange-300 border-orange-900 text-orange-950"
+                          : "bg-slate-100 border-slate-400 text-slate-700"
+                      }`}>
+                        {bd.tabooCallCorrect ? "🚫 Zakład Tabu: TRAFIONY (+bonus)!" : "🚫 Zakład Tabu: pudło"}
+                      </div>
+                    )}
+                    {bd.overrideMode !== "auto" && (
+                      <div className="text-[11px] font-black text-amber-700">
+                        (Wynik ustawiony ręcznie przez Sędziego)
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0 text-xs font-black text-amber-950/80 text-center border-t border-amber-950/15 pt-1">
+                    Ważne słowa Nadawcy: {bd.validCount} {bd.mult > 1 ? `· Stawka ×${bd.mult}` : ""}
                   </div>
                 </div>
               </div>
@@ -1799,13 +1875,13 @@ export default function TvGameScreens({
                 </div>
               </div>
               <div className="bg-emerald-100 border-2 border-emerald-800 rounded-2xl p-2.5">
-                <div className="text-[11px] font-black uppercase text-emerald-900">{isDuel ? "Łącznie unikatów" : "Łącznie trafień"}</div>
+                <div className="text-[11px] font-black uppercase text-emerald-900">{isDuel ? "Ważne słowa" : "Łącznie trafień"}</div>
                 <div className="text-2xl md:text-3xl font-display font-bold">
                   {stats.totalMatches || 0}
                 </div>
               </div>
               <div className="bg-red-100 border-2 border-red-800 rounded-2xl p-2.5">
-                <div className="text-[11px] font-black uppercase text-red-900">{isDuel ? "Zderzenia / Odrzuc." : "Alarmy anty-cheat"}</div>
+                <div className="text-[11px] font-black uppercase text-red-900">{isDuel ? "Przechwyty / Odrzuc." : "Alarmy anty-cheat"}</div>
                 <div className="text-2xl md:text-3xl font-display font-bold">{isDuel ? `${stats.totalCollisions || 0} / ${stats.totalRejected || 0}` : totalAlerts}</div>
                 {totalAlerts > 0 && topCheater && (
                   <div className="text-[10px] font-bold truncate">Lider: {topCheater.name}</div>
@@ -1864,6 +1940,7 @@ export default function TvGameScreens({
           onClose={() => setShowAuthModal(false)}
         />
       )}
+      <BuildBadge />
     </StageBackdrop>
   );
 }

@@ -35,8 +35,7 @@ export function getAllPlayingPlayerIds(playersObj = {}, teamsObj = {}) {
 
 // === STAŁY SĘDZIA (GRACZ Z NIEBIESKIEJ DRUŻYNY) ===
 // W trybie 1v1: zawsze gracz Niebieski (`blue`) zaznacza sporne słowa/zderzenia (obaj ustalają na głos).
-// W trybie drużynowym: zawsze jeden stały gracz z drużyny Niebieskiej, gdy Niebiescy akurat nie grają;
-// gdy gra drużyna Niebieska — pierwszy gracz spoza niej (fallback: Host).
+// W trybie drużynowym i 1v1: zawsze jeden stały gracz z drużyny Niebieskiej (każdy widzi na TV, co klika).
 export function pickSingleJudgePlayerId(playersObj = {}, activeTeamId = null, isDuel = false) {
   const entries = Object.entries(playersObj || {}).filter(([, p]) => !!p);
   if (entries.length === 0) return null;
@@ -574,6 +573,8 @@ export function buildStartMatchPatch(room, boardTiles, allowSolo = false) {
     resetPlayers[`players/${pid}/ready`] = false;
     resetPlayers[`players/${pid}/words`] = [];
     resetPlayers[`players/${pid}/doneTyping`] = false;
+    resetPlayers[`players/${pid}/shotWord`] = "";
+    resetPlayers[`players/${pid}/tabooCall`] = false;
     resetPlayers[`players/${pid}/leftScreenCount`] = 0;
     resetPlayers[`players/${pid}/clairvoyantHits`] = 0;
     resetPlayers[`players/${pid}/clairvoyantTotal`] = 0;
@@ -663,10 +664,10 @@ export function buildStartMatchPatch(room, boardTiles, allowSolo = false) {
 
 
 // === 1v1 „ZASŁONA I STRZAŁ” (ASYMETRYCZNY POJEDYNEK 2 GRACZY) ===
-// Nadawca wpisuje 5 skojarzeń do hasła (ukrytych na TV podczas rundy).
+// Nadawca wpisuje skojarzenia do hasła (ukryte podczas rundy).
 // Strzelec celuje w 1 „pewniaka” (słowo, które jego zdaniem wpisze Nadawca) —
-// opcjonalnie może też zaznaczyć „ryzyko Tabu” (jeśli Nadawca użyje zakazanego słowa, Strzelec zgarnia +2!).
-export function computeCoverShotBreakdown(state, forbidden = [], tileType = "NORMAL") {
+// na polu TABU może dodatkowo obstawić, że Nadawca wpadnie w zakazane słowo!
+export function computeCoverShotBreakdown(state, forbidden = [], tileType = "NORMAL", hostTeamId = "blue") {
   const sender = state?.sender || { teamId: "blue", name: "Niebieski", words: [] };
   const shooter = state?.shooter || { teamId: "red", name: "Czerwony", shotWord: "", tabooCall: false };
   const senderWords = toArray(sender.words);
@@ -678,6 +679,7 @@ export function computeCoverShotBreakdown(state, forbidden = [], tileType = "NOR
 
   let validCount = 0;
   let tabooHits = 0;
+  let hitWordIdx = -1;
   const statuses = senderWords.map((w, idx) => {
     if (!w || !String(w).trim()) return "empty";
     if (isWordForbidden(w, forbList)) {
@@ -688,12 +690,16 @@ export function computeCoverShotBreakdown(state, forbidden = [], tileType = "NOR
       return "rejected";
     }
     validCount += 1;
+    if (hitWordIdx === -1 && shotWord && wordsMatch(w, shotWord)) {
+      hitWordIdx = idx;
+    }
     return "valid";
   });
 
-  const autoHit = !!shotWord && senderWords.some((w, idx) => !rejected[`0_${idx}`] && wordsMatch(w, shotWord));
+  const autoHit = hitWordIdx !== -1;
   const hit = forceMiss ? false : forceHit ? true : autoHit;
-  const tabooCallCorrect = !!shooter.tabooCall && tabooHits > 0;
+  const overrideMode = forceHit ? "hit" : forceMiss ? "miss" : "auto";
+  const tabooCallCorrect = tileType === "TABOO" && !!shooter.tabooCall && tabooHits > 0;
   const mult = tileType === "FAST" ? 2 : 1;
 
   let senderDelta = 0;
@@ -701,32 +707,67 @@ export function computeCoverShotBreakdown(state, forbidden = [], tileType = "NOR
   let outcome = "miss";
 
   if (hit) {
-    // Strzelec przechwytuje! Kradnie 2 pkt (lub +3 przy FAST), Nadawca dostaje tylko 1 pkt za samą bazę.
-    const steal = (2 + (tabooCallCorrect ? 1 : 0)) * mult;
     senderDelta = Math.max(0, (validCount - 1) * mult);
-    shooterDelta = steal;
+    shooterDelta = (2 + (tabooCallCorrect ? 1 : 0)) * mult;
     outcome = "hit";
   } else {
-    // Zasłona utrzymała! Nadawca zgarnia punkty za unikaty + bonus +2 za udany blef; Strzelec dostaje 0 (lub +2 jeśli trafnie wyczuł Tabu).
-    senderDelta = (validCount + 2) * mult;
+    senderDelta = validCount > 0 ? (validCount + 2) * mult : 0;
     shooterDelta = tabooCallCorrect ? 2 * mult : 0;
     outcome = "miss";
   }
+
+  const senderIsHost = hostTeamId === sender.teamId;
+  const shooterIsHost = hostTeamId === shooter.teamId;
+  const senderWonRound = !hit && validCount > 0;
+  const shooterWonRound = hit;
+  let bonusNoteSender = "";
+  let bonusNoteShooter = "";
+  let hostOutcome = "normal";
+
+  const applyHostTile = (isSender, won) => {
+    if (tileType === "SHORTCUT" && won) {
+      if (isSender) { senderDelta += 2; bonusNoteSender = "Skrót +2!"; }
+      else { shooterDelta += 2; bonusNoteShooter = "Skrót +2!"; }
+      hostOutcome = "bonus";
+    } else if (tileType === "TRAP" && !won) {
+      if (isSender) { senderDelta = -2; bonusNoteSender = "Pułapka -2!"; }
+      else { shooterDelta = -2; bonusNoteShooter = "Pułapka -2!"; }
+      hostOutcome = "trap";
+    } else if (tileType === "VA_BANQUE") {
+      if (won) {
+        if (isSender) { senderDelta += 2; bonusNoteSender = "Va Banque +2!"; }
+        else { shooterDelta += 2; bonusNoteShooter = "Va Banque +2!"; }
+        hostOutcome = "vb_win";
+      } else {
+        if (isSender) { senderDelta = -1; bonusNoteSender = "Va Banque -1!"; }
+        else { shooterDelta = -1; bonusNoteShooter = "Va Banque -1!"; }
+        hostOutcome = "vb_fail";
+      }
+    }
+  };
+
+  if (senderIsHost) applyHostTile(true, senderWonRound);
+  else if (shooterIsHost) applyHostTile(false, shooterWonRound);
 
   return {
     sender,
     shooter,
     senderWords,
     statuses,
+    hitWordIdx,
     validCount,
     tabooHits,
     shotWord,
     hit,
     autoHit,
+    overrideMode,
     tabooCallCorrect,
     mult,
     senderDelta,
     shooterDelta,
+    bonusNoteSender,
+    bonusNoteShooter,
+    hostOutcome,
     outcome,
   };
 }
@@ -756,8 +797,6 @@ export function buildFinishCoverShotPatch(room) {
       }
     : { id: "bot_sh", teamId: shooterTeamId, name: "Strzelec (Bot)", avatarId: "robot", shotWord: "", tabooCall: false };
 
-  const forb = ct.tileType === "TABOO" ? toArray(ct.prompt?.forbidden) : [];
-  const autoHit = !!shooter.shotWord && sender.words.some((w) => wordsMatch(w, shooter.shotWord));
   const judgeId = pickSingleJudgePlayerId(playersObj, senderTeamId, true);
 
   return {
@@ -770,7 +809,7 @@ export function buildFinishCoverShotPatch(room) {
         sender,
         shooter,
         rejected: {},
-        forceHit: autoHit,
+        forceHit: false,
         forceMiss: false,
       },
     },
@@ -786,16 +825,28 @@ export function buildApproveCoverShotPatch(room, boardTiles) {
   const teamsObj = room.teams || {};
   const playersObj = room.players || {};
   const forb = ct.tileType === "TABOO" ? toArray(ct.prompt?.forbidden) : [];
-  const bd = computeCoverShotBreakdown(ct.coverShotState, forb, ct.tileType);
-  const { sender, shooter, senderDelta, shooterDelta, hit, validCount, shotWord } = bd;
+  const hostTeamId = ct.hostTeamId || ct.teamId || "blue";
+  const bd = computeCoverShotBreakdown(ct.coverShotState, forb, ct.tileType, hostTeamId);
+  const {
+    sender,
+    shooter,
+    senderDelta,
+    shooterDelta,
+    bonusNoteSender,
+    bonusNoteShooter,
+    hostOutcome,
+    hit,
+    validCount,
+    shotWord,
+  } = bd;
 
   const updates = {};
   const pathsByTeam = {};
   const bouncesByTeam = {};
 
-  const applyMove = (p, delta) => {
+  const applyMove = (p, delta, bonusNote) => {
     const tid = p.teamId;
-    if (!teamsObj[tid]) return { finalPos: 0, reached: false, overshoot: 0, name: p.name };
+    if (!teamsObj[tid]) return { tid, finalPos: 0, reached: false, overshoot: 0, name: p.name, delta, bonusNote };
     const oldPos = Number(teamsObj[tid]?.position || 0);
     const name = getTeamDisplayName(tid, teamsObj[tid], playersObj);
 
@@ -811,7 +862,11 @@ export function buildApproveCoverShotPatch(room, boardTiles) {
     let reached = false;
     let overshoot = 0;
 
-    if (delta > 0) {
+    if (delta < 0) {
+      const bRes = walkBackward(tiles, oldPos, Math.abs(delta));
+      finalPos = bRes.finalId;
+      pathsByTeam[tid] = bRes.path;
+    } else if (delta > 0) {
       const fRes = walkForward(tiles, oldPos, delta, { rawCount: delta, triggerTurntableSpin: false });
       finalPos = fRes.finalId;
       reached = fRes.reachedFinish;
@@ -823,23 +878,48 @@ export function buildApproveCoverShotPatch(room, boardTiles) {
       }
     }
     updates[`teams/${tid}/position`] = finalPos;
-    return { tid, name, finalPos, reached, overshoot, delta };
+    return { tid, name, finalPos, reached, overshoot, delta, bonusNote };
   };
 
-  const resS = applyMove(sender, senderDelta);
-  const resSh = applyMove(shooter, shooterDelta);
+  const resS = applyMove(sender, senderDelta, bonusNoteSender);
+  const resSh = applyMove(shooter, shooterDelta, bonusNoteShooter);
 
   const prevStats = room.stats || createEmptyStats();
+  const promptLabel = ct.prompt?.label || ct.prompt?.text || "";
+  const bestPrev = prevStats.bestRoundScore || { teamName: "", points: 0, promptLabel: "" };
+  const topRound = resS.delta >= resSh.delta ? resS : resSh;
+  const rejCount = Object.values(ct.coverShotState?.rejected || {}).filter(Boolean).length;
   const nextStats = {
     ...prevStats,
     roundsPlayed: (prevStats.roundsPlayed || 0) + 1,
     totalMatches: (prevStats.totalMatches || 0) + validCount,
+    totalCollisions: Number(prevStats.totalCollisions || 0) + (hit ? 1 : 0),
+    totalRejected: Number(prevStats.totalRejected || 0) + rejCount,
+    bestRoundScore:
+      topRound.delta > (bestPrev.points || 0)
+        ? { teamName: topRound.name, points: topRound.delta, promptLabel }
+        : bestPrev,
+  };
+
+  const fmt = (r) => {
+    const sign = r.delta >= 0 ? `+${r.delta}` : `${r.delta}`;
+    const note = r.bonusNote ? ` (${r.bonusNote})` : "";
+    const ov = r.overshoot > 0 ? ` · odbicie o ${r.overshoot}` : "";
+    return `${r.name}: ${sign}${note}${ov}`;
   };
 
   const nextSeries = { ...(room.seriesWins || {}) };
   let pendingWinnerTeamId = null;
   if (resS.reached && resSh.reached) {
-    pendingWinnerTeamId = resSh.delta >= resS.delta ? shooter.teamId : sender.teamId;
+    if (resSh.delta !== resS.delta) {
+      pendingWinnerTeamId = resSh.delta > resS.delta ? shooter.teamId : sender.teamId;
+    } else {
+      const retryPos = Math.max(0, finishId - 2);
+      updates[`teams/${sender.teamId}/position`] = retryPos;
+      updates[`teams/${shooter.teamId}/position`] = retryPos;
+      pathsByTeam[sender.teamId] = [finishId, retryPos];
+      pathsByTeam[shooter.teamId] = [finishId, retryPos];
+    }
   } else if (resSh.reached) {
     pendingWinnerTeamId = shooter.teamId;
   } else if (resS.reached) {
@@ -847,20 +927,28 @@ export function buildApproveCoverShotPatch(room, boardTiles) {
   }
 
   let msg = hit
-    ? `🎯 STRZAŁ TRAFIONY! ${resSh.name} przechwytuje „${shotWord || "słowo"}” (+${resSh.delta}), ${resS.name} +${resS.delta}.`
-    : `🛡️ ZASŁONA UTRZYMANA! ${resS.name} zgarnia +${resS.delta} (w tym +2 za blef), ${resSh.name} +${resSh.delta}.`;
+    ? `🎯 PRZECHWYT „${shotWord || "słowo"}”! ${fmt(resSh)} · ${fmt(resS)}`
+    : `🛡️ ZASŁONA UTRZYMANA! ${fmt(resS)} · ${fmt(resSh)}`;
 
   let banner = {
-    kind: hit ? "battle" : "vabanque_win",
+    kind: hostOutcome === "trap" || hostOutcome === "vb_fail" ? "trap" : hit ? "battle" : "vabanque_win",
     title: hit ? "🎯 PRZECHWYT!" : "🛡️ ZASŁONA UTRZYMANA!",
-    subtitle: msg,
+    subtitle: `${fmt(resS)} · ${fmt(resSh)}`,
     at: Date.now(),
   };
 
-  if (pendingWinnerTeamId) {
+  if (resS.reached && resSh.reached && !pendingWinnerTeamId) {
+    msg = `⚖️ REMIS NA MECIE! Obaj cofają się na #${Math.max(0, finishId - 2)} — dogrywka!`;
+    banner = {
+      kind: "battle",
+      title: "⚖️ REMIS NA MECIE!",
+      subtitle: `Obaj na Koronie — szybka dogrywka!`,
+      at: Date.now(),
+    };
+  } else if (pendingWinnerTeamId) {
     nextSeries[pendingWinnerTeamId] = Number(nextSeries[pendingWinnerTeamId] || 0) + 1;
     const wName = getTeamDisplayName(pendingWinnerTeamId, teamsObj[pendingWinnerTeamId], playersObj);
-    msg = `👑 ${wName} wygrywa pojedynek Zasłona i Strzał!`;
+    msg = `👑 ${wName} wygrywa pojedynek Zasłona i Strzał! (${fmt(resS)} · ${fmt(resSh)})`;
     banner = {
       kind: "telepathy",
       title: "👑 MAMY ZWYCIĘZCĘ 1v1!",
@@ -880,7 +968,7 @@ export function buildApproveCoverShotPatch(room, boardTiles) {
     pendingWinnerTeamId,
     lastMoveText: msg,
     lastMoveCommentary: getRoundCommentary({ count: validCount, moveType: hit ? "battle" : "duel_win", seed: prevStats.roundsPlayed || 0 }),
-    lastMoveType: hit ? "trap" : "shortcut",
+    lastMoveType: hit || hostOutcome === "trap" || hostOutcome === "vb_fail" ? "trap" : "shortcut",
     lastMovePoints: Math.max(senderDelta, shooterDelta),
     lastMovePath: null,
     lastMoveBounce: null,
@@ -899,6 +987,11 @@ export function buildFinishInputPatch(room) {
   const isDuel = !!currentTurn.isDuel || room.settings?.gameMode === "duel_1v1" || room.phase === "DUEL_INPUT";
   const wordLimit = currentTurn.wordLimit || 5;
   const forbidden = currentTurn.tileType === "TABOO" ? toArray(currentTurn.prompt?.forbidden) : [];
+
+  if (isDuel && currentTurn.duelVariant === "cover_shot") {
+    const csRes = buildFinishCoverShotPatch(room);
+    return { pairsCount: 0, patch: csRes.patch };
+  }
 
   if (isDuel) {
     const blueP = getTeamPlayers(playersObj, "blue")[0] || null;
@@ -1937,6 +2030,8 @@ export function buildNextTurnPatch(room, boardTiles) {
     playerResets[`players/${pid}/ready`] = false;
     playerResets[`players/${pid}/words`] = [];
     playerResets[`players/${pid}/doneTyping`] = false;
+    playerResets[`players/${pid}/shotWord`] = "";
+    playerResets[`players/${pid}/tabooCall`] = false;
   });
 
   const nextIdx = wasWarmup ? 0 : ((room.turnIndex || 0) + 1) % order.length;
@@ -2121,6 +2216,8 @@ export function buildReturnToLobbyPatch(room) {
     resets[`players/${pid}/ready`] = false;
     resets[`players/${pid}/words`] = [];
     resets[`players/${pid}/doneTyping`] = false;
+    resets[`players/${pid}/shotWord`] = "";
+    resets[`players/${pid}/tabooCall`] = false;
     resets[`players/${pid}/clairvoyantHits`] = 0;
     resets[`players/${pid}/clairvoyantTotal`] = 0;
     resets[`players/${pid}/totalWordsSubmitted`] = 0;

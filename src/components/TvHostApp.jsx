@@ -12,6 +12,7 @@ import {
   getTileById,
   ZAMEK_CHUTE_PATH,
   KLASYCZNA_1V1_TILES,
+  TEAMS_META,
 } from "../gameData";
 import {
   safeStorageGet,
@@ -1370,7 +1371,18 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
       if (playingEntries.length === 2 && playingEntries[0][1].team === playingEntries[1][1].team) {
         const secondPid = playingEntries[1][0];
         const targetTeam = playingEntries[0][1].team === "blue" ? "red" : "blue";
+        const meta = TEAMS_META.find((t) => t.id === targetTeam) || TEAMS_META[1];
+        const existingTarget = cur?.teams?.[targetTeam] || {};
         patch[`players/${secondPid}/team`] = targetTeam;
+        patch[`teams/${targetTeam}`] = {
+          name: existingTarget.name || meta.name,
+          customName: existingTarget.customName || "",
+          color: meta.hex,
+          pawnId: existingTarget.pawnId || meta.defaultPawnId || "odkrywca",
+          photo: existingTarget.photo || null,
+          photoUpdatedAt: existingTarget.photoUpdatedAt || null,
+          position: 0,
+        };
       }
       patch["settings/selectedMapId"] = "klasyczna";
       patch["settings/selectedMap"] = "Klasyczna 1v1";

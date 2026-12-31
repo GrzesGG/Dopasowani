@@ -25,6 +25,8 @@ export default function PhoneInputView({
   setShotWord,
   tabooCall = false,
   onToggleTabooCall,
+  onSubmitShot,
+  onUnlockShot,
   inputError,
   inputRef,
   wordListRef,
@@ -157,6 +159,128 @@ export default function PhoneInputView({
     );
   }
 
+  // === DEDYKOWANY EKRAN STRZELCA (1v1 „Zasłona i Strzał”) ===
+  const isCoverShotShooter =
+    room.phase === "DUEL_INPUT" &&
+    currentTurn.duelVariant === "cover_shot" &&
+    currentTurn.senderTeamId !== me.team;
+
+  if (isCoverShotShooter) {
+    const shotLocked = !!me.doneTyping;
+    return (
+      <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto py-1">
+        <div className="game-card-3d rounded-3xl p-4 space-y-3 my-auto border-[3px] border-amber-950 bg-rose-50/95">
+          <div className="space-y-1 text-center">
+            <div className="inline-block px-3 py-0.5 rounded-full bg-rose-600 text-white border-2 border-amber-950 text-[11px] font-black uppercase">
+              🎯 Twoja rola: STRZELEC
+            </div>
+            <div className="text-4xl font-display font-bold leading-none pt-1">
+              {room.paused ? "PAUZA" : `0:${String(secondsLeft).padStart(2, "0")}`}
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-amber-950/15 border border-amber-950 overflow-hidden">
+              <div style={{ width: `${timerPct}%` }} className={`h-full transition-all duration-300 ${barColor}`} />
+            </div>
+          </div>
+
+          {showPromptHere ? (
+            <div className="flex justify-center">
+              <PromptMiniCard
+                prompt={currentTurn.prompt}
+                tileType={currentTurn.tileType}
+                compact
+                hideImageLabel
+              />
+            </div>
+          ) : (
+            <div className="text-center text-xs font-bold text-amber-900 bg-white/80 border border-amber-900/30 rounded-xl py-1.5 px-2">
+              Spójrz na hasło na ekranie TV!
+            </div>
+          )}
+
+          {forbidden.length > 0 && !showPromptHere && (
+            <div className="px-2.5 py-1 rounded-lg bg-red-100 border-2 border-red-600 text-red-950 text-[11px] font-black flex items-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">ZAKAZANE: {forbidden.join(" · ")}</span>
+            </div>
+          )}
+
+          <p className="text-xs font-bold text-amber-950 text-center leading-snug">
+            Wpisz <b>1 „pewniaka”</b>, którego Twoim zdaniem wpisze rywal. Trafienie = <b>kradniesz +2 pkt!</b>
+          </p>
+
+          <input
+            type="text"
+            autoFocus={!shotLocked}
+            disabled={room.paused || shotLocked}
+            value={shotWord}
+            onChange={(e) => setShotWord?.(e.target.value)}
+            placeholder="Np. jedno oczywiste skojarzenie…"
+            className="w-full px-3.5 py-3 rounded-2xl bg-white border-[3px] border-amber-950 font-bold text-base text-center disabled:opacity-70 focus:outline-none focus:bg-amber-50"
+          />
+
+          {currentTurn.tileType === "TABOO" && (
+            <button
+              type="button"
+              disabled={room.paused || shotLocked}
+              onClick={() => onToggleTabooCall?.()}
+              className={`w-full py-2.5 px-3 rounded-xl border-2 border-amber-950 text-xs font-black transition disabled:opacity-60 ${
+                tabooCall ? "bg-orange-500 text-white shadow-[0_2px_0_#78350F]" : "bg-white text-amber-950"
+              }`}
+            >
+              {tabooCall ? "🚫 Zakład Tabu: WŁ. (+bonus jeśli rywal wpadnie!)" : "🚫 Obstaw: Nadawca użyje słowa Tabu (+bonus)"}
+            </button>
+          )}
+
+          {shotLocked ? (
+            <div className="space-y-2">
+              <div className="px-3 py-2.5 rounded-2xl bg-emerald-200 border-2 border-emerald-800 text-center text-xs font-black text-emerald-950">
+                ✓ Strzał oddany: „{shotWord || "—"}” — czekam na Nadawcę…
+              </div>
+              {secondsLeft > 0 && !room.paused && (
+                <button
+                  type="button"
+                  onClick={() => onUnlockShot?.()}
+                  className="w-full py-2 rounded-xl bg-white border-2 border-amber-950 text-xs font-black flex items-center justify-center gap-1"
+                >
+                  <Unlock className="w-3.5 h-3.5" /> Zmień strzał
+                </button>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={room.paused || !shotWord.trim()}
+              onClick={() => onSubmitShot?.()}
+              className="w-full py-3.5 rounded-2xl bg-rose-500 text-white btn-3d font-display font-bold text-lg disabled:opacity-45"
+            >
+              🎯 ODDAJ STRZAŁ (Gotowe) ✓
+            </button>
+          )}
+
+          {me.isHost && (
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={onTogglePause}
+                className="py-2 rounded-xl bg-amber-200 btn-3d-sm font-black text-xs flex items-center justify-center gap-1"
+              >
+                {room.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                {room.paused ? "Wznów" : "Pauza"}
+              </button>
+              <button
+                type="button"
+                onClick={onForceEndRound}
+                className="py-2 rounded-xl bg-orange-200 btn-3d-sm font-black text-xs flex items-center justify-center gap-1"
+              >
+                <FastForward className="w-3.5 h-3.5" /> Koniec czasu
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
       <div className="flex-1 min-h-0 game-panel rounded-2xl p-2.5 flex flex-col gap-1.5 overflow-hidden">
@@ -250,10 +374,8 @@ export default function PhoneInputView({
         )}
 
         {room.phase === "DUEL_INPUT" && currentTurn.duelVariant === "cover_shot" && (
-          <div className="shrink-0 px-2.5 py-1.5 rounded-xl bg-amber-950 text-amber-100 border-2 border-amber-300 text-[11px] font-black text-center">
-            {currentTurn.senderTeamId === me.team
-              ? "🛡️ NADAWCA: wpisz skojarzenia — rywal próbuje przechwycić 1 pewniaka!"
-              : "🎯 STRZELEC: wpisz niżej 1 „pewniaka”, którego spodziewasz się u rywala!"}
+          <div className="shrink-0 px-2.5 py-1.5 rounded-xl bg-blue-900 text-amber-100 border-2 border-amber-300 text-[11px] font-black text-center">
+            🛡️ NADAWCA: wpisz skojarzenia — unikaj oczywistego pewniaka, w który celuje rywal!
           </div>
         )}
         {currentTurn.roundTimeOverride === 20 && (
@@ -338,30 +460,6 @@ export default function PhoneInputView({
           })}
         </div>
       </div>
-
-      {room.phase === "DUEL_INPUT" && currentTurn.duelVariant === "cover_shot" && currentTurn.senderTeamId !== me.team && (
-        <div className="game-card-3d rounded-2xl p-3 space-y-2.5 bg-rose-50 border-[3px] border-amber-950">
-          <div className="text-xs font-black uppercase text-rose-900 text-center">
-            🎯 Twój Strzał (przechwyt)
-          </div>
-          <input
-            type="text"
-            value={shotWord}
-            onChange={(e) => setShotWord?.(e.target.value)}
-            placeholder="Wpisz 1 słowo, które wpisze Nadawca…"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-amber-950 font-bold text-sm"
-          />
-          <button
-            type="button"
-            onClick={() => onToggleTabooCall?.()}
-            className={`w-full py-2 rounded-xl border-2 border-amber-950 text-xs font-black ${
-              tabooCall ? "bg-orange-500 text-white" : "bg-white text-amber-950"
-            }`}
-          >
-            {tabooCall ? "🚫 Ryzyko Tabu: WŁ. (+1 bonus)" : "🚫 Obstw: Nadawca użyje Tabu"}
-          </button>
-        </div>
-      )}
 
       {/* Czysty pasek wpisywania — tylko pole tekstowe i Wyślij (zero przypadkowego kliknięcia „Gotowe”!) */}
       <div className="shrink-0 space-y-1">

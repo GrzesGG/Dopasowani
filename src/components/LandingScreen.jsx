@@ -177,6 +177,7 @@ export default function LandingScreen({ onCreateTvRoom, onJoinRoom }) {
             <Tv className="w-4 h-4" /> Chcę uruchomić ten ekran jako TV / Host
           </button>
         </div>
+        <BuildBadge />
       </MobileStageBackdrop>
     );
   }
@@ -347,6 +348,7 @@ export default function LandingScreen({ onCreateTvRoom, onJoinRoom }) {
           onClose={() => setShowAuthModal(false)}
         />
       )}
+      <BuildBadge />
     </StageBackdrop>
   );
 }

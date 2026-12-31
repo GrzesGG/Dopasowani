@@ -46,6 +46,7 @@ import { shareOrDownloadRecapCard } from "../../utils/recapCard";
 import { trackTelemetry } from "../../utils/telemetry";
 import {
   MobileStageBackdrop,
+  BuildBadge,
   TeamPhotoMedallion,
   useVisualViewport,
   usePreloadPromptImage,
@@ -216,7 +217,11 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
 
   useEffect(() => {
     setBattleJudgeTeamId("");
-  }, [room?.phase]);
+    if (room?.phase === "READY" || room?.phase === "LOBBY" || room?.phase === "MOVE") {
+      setShotWord("");
+      setTabooCall(false);
+    }
+  }, [room?.phase, room?.currentTurn?.prompt?.id]);
 
   // === REAL-TIME PRESENCE (onDisconnect + heartbeat) + BLOKADA PODWÓJNEJ SESJI ===
   useEffect(() => {
@@ -609,11 +614,14 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
         const targetTeam = playingEntries[0][1].team === "blue" ? "red" : "blue";
         const meta = TEAMS_META.find((t) => t.id === targetTeam) || TEAMS_META[1];
         patch[`players/${secondPid}/team`] = targetTeam;
+        const existingTarget = room?.teams?.[targetTeam] || {};
         patch[`teams/${targetTeam}`] = {
-          name: meta.name,
-          customName: "",
+          name: existingTarget.name || meta.name,
+          customName: existingTarget.customName || "",
           color: meta.hex,
-          pawnId: meta.defaultPawnId || "odkrywca",
+          pawnId: existingTarget.pawnId || meta.defaultPawnId || "odkrywca",
+          photo: existingTarget.photo || null,
+          photoUpdatedAt: existingTarget.photoUpdatedAt || null,
           position: 0,
         };
       }
@@ -678,6 +686,24 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
     update(ref(db, `rooms/${roomCode}/currentTurn/coverShotState`), {
       forceHit: mode === "hit",
       forceMiss: mode === "miss",
+    }).catch(() => {});
+  }
+
+  function submitCoverShot() {
+    if (!playerId || !room || room.paused) return;
+    vibrate([18, 20, 18]);
+    update(ref(db, `rooms/${roomCode}/players/${playerId}`), {
+      shotWord: shotWord.trim(),
+      tabooCall: !!tabooCall,
+      doneTyping: true,
+    }).catch(() => {});
+  }
+
+  function unlockCoverShot() {
+    if (!playerId || !room || room.paused) return;
+    vibrate(12);
+    update(ref(db, `rooms/${roomCode}/players/${playerId}`), {
+      doneTyping: false,
     }).catch(() => {});
   }
 
@@ -1064,7 +1090,8 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
             )}
           </div>
         </div>
-      </MobileStageBackdrop>
+        <BuildBadge />
+    </MobileStageBackdrop>
     );
   }
 
@@ -1236,7 +1263,9 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
                   {currentTurn.isWarmup
                     ? "RUNDA NA ROZGRZEWKĘ (bez ruchu!)"
                     : isDuel
-                    ? "Pojedynek 1v1 — Unikat!"
+                    ? currentTurn.senderTeamId === me.team
+                      ? "🛡️ Twoja rola: NADAWCA"
+                      : "🎯 Twoja rola: STRZELEC"
                     : currentTurn.tileType === "BATTLE"
                     ? "Grają wszyscy naraz!"
                     : "Wasza kolej!"}
@@ -1251,7 +1280,9 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
                   {currentTurn.tileType === "TABOO"
                     ? "Zakazane słowa (Słowo / Obrazek)"
                     : isDuel
-                    ? "To samo słowo = 0 pkt!"
+                    ? currentTurn.senderTeamId === me.team
+                      ? "Wpisz skojarzenia (blefuj przed Strzelcem!)"
+                      : "Wpisz 1 pewniaka, którego użyje Nadawca!"
                     : "Bęben: Słowo / Obrazek"}
                 </div>
                 {Number(myTeamData?.hotStreak || 0) >= 2 && (
@@ -1351,11 +1382,11 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
                 {isVaBanqueTurn && (
                   <div className="rounded-2xl border-[3px] border-amber-950 bg-yellow-200 p-3 space-y-1 vabanque-glow">
                     <div className="text-sm font-display font-bold uppercase text-amber-950">
-                      {isDuel ? "VA BANQUE (Gospodarz): min. 4 unikaty" : "VA BANQUE! Cel: min. 4 trafienia"}
+                      {isDuel ? "VA BANQUE (Gospodarz pola)" : "VA BANQUE! Cel: min. 4 trafienia"}
                     </div>
                     <div className="text-xs font-bold text-amber-900">
                       {isDuel
-                        ? <>4+ unikaty = <b>unikaty + 2 bonus</b> · Mniej niż 4 = <b>0 pkt i -1 pole</b> (rywal idzie normalnie)</>
+                        ? <>Wygrana runda = <b>+2 pola bonus</b> · Przegrana = <b>-1 pole</b> (rywal idzie normalnie)</>
                         : <>4+ trafienia = <b>trafienia + 2 bonus</b> · Mniej niż 4 = <b>0 pkt i -1 pole</b></>}
                     </div>
                   </div>
@@ -1493,6 +1524,8 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
             onSubmitWord={submitWord}
             onRemoveWord={removeWord}
             onToggleDoneTyping={toggleDoneTyping}
+            onSubmitShot={submitCoverShot}
+            onUnlockShot={unlockCoverShot}
             onTogglePause={togglePauseAsHost}
             onForceEndRound={forceEndRoundAsHost}
             onReturnToLobby={returnToLobbyAsHost}
@@ -1672,6 +1705,7 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
           onClose={() => setShowAuthModal(false)}
         />
       )}
+      <BuildBadge />
     </MobileStageBackdrop>
   );
 }

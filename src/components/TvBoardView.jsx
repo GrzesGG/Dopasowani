@@ -564,7 +564,7 @@ export default function TvBoardView({
           <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 flex-wrap justify-center max-w-[46%]">
             {isDuel && (
               <div className="tv-pill px-3 py-1 rounded-2xl text-[11px] font-black flex items-center gap-2 bg-rose-100/95 text-amber-950 border-amber-950">
-                <span>⚔️ 1v1 UNIKAT</span>
+                <span>⚔️ 1v1 ZASŁONA</span>
                 <span className="px-1.5 py-0.2 rounded bg-blue-600 text-white">
                   {seriesWins.blue || 0}
                 </span>
@@ -691,7 +691,7 @@ export default function TvBoardView({
             >
               <div className="px-2.5 py-1.5 rounded-xl bg-blue-100 border-2 border-blue-700 text-blue-950 leading-snug">
                 {isDuel ? (
-                  <><b>⚔️ 1v1 UNIKAT:</b> to samo słowo = <b>0 pkt</b>! Każdy idzie o swoje unikaty. <b>Sędzia: Niebieski ⚖</b>.</>
+                  <><b>⚔️ 1v1 ZASŁONA I STRZAŁ:</b> Nadawca wpisuje skojarzenia, Strzelec celuje w 1 pewniaka! <b>Sędzia: zawsze Niebieski ⚖</b>.</>
                 ) : (
                   <><b>5–8</b> = limit słów · <b>META ★</b> = dokładna liczba pkt · <b>Sędzia: Niebiescy ⚖</b> (gdy nie grają).</>
                 )}
@@ -1134,7 +1134,7 @@ export default function TvBoardView({
                         }}
                       >
                         {isDuel
-                          ? `Gospodarz pola: ${getTeamDisplayName(currentTurn.hostTeamId || currentTurn.teamId, activeTeam, playersObj)}`
+                          ? `🛡️ ${getTeamDisplayName(currentTurn.senderTeamId || "blue", teamsObj[currentTurn.senderTeamId || "blue"], playersObj)} vs 🎯 ${getTeamDisplayName((currentTurn.senderTeamId || "blue") === "blue" ? "red" : "blue", teamsObj[(currentTurn.senderTeamId || "blue") === "blue" ? "red" : "blue"], playersObj)}`
                           : currentTurn.tileType === "BATTLE"
                           ? "BITWA WSZYSTKICH!"
                           : getTeamDisplayName(currentTurn.teamId, activeTeam, playersObj)}
@@ -1289,6 +1289,7 @@ export default function TvBoardView({
           />
         )}
       </div>
+      <BuildBadge />
     </div>
   );
 }

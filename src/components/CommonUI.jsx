@@ -4,6 +4,7 @@ import { db } from "../firebase";
 import { QRCodeSVG } from "qrcode.react";
 import { X } from "lucide-react";
 import { getPawnById, getTeamMeta, getAvatarEmoji, REACTIONS_CATALOG, toArray } from "../gameData";
+import { APP_VERSION } from "../utils/storage";
 
 export class AppErrorBoundary extends React.Component {
   constructor(props) {
@@ -669,6 +670,17 @@ export function GalaAwardsGrid({ awards, compact = false }) {
           <div className="text-[11px] font-bold opacity-80">{it.detail}</div>
         </div>
       ))}
+    </div>
+  );
+}
+
+
+export function BuildBadge({ className = "" }) {
+  return (
+    <div
+      className={`fixed bottom-1.5 right-2.5 z-[95] pointer-events-none select-none px-2 py-0.5 rounded-md bg-amber-950/75 text-amber-100 text-[10px] font-mono font-bold tracking-tight shadow ${className}`}
+    >
+      {APP_VERSION}
     </div>
   );
 }
