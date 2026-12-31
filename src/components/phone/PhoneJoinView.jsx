@@ -22,6 +22,7 @@ export default function PhoneJoinView({
   isRealAdmin,
   onOpenAuth,
   onTakeOverPlayer,
+  onChangeGameMode,
   onBackToStart,
 }) {
   const teamsObj = room?.teams || {};
@@ -326,11 +327,30 @@ export default function PhoneJoinView({
             {/* Wybór drużyny (2-3 osobowe!) albo info o Trybie Widza */}
             {tab === "player" ? (
               <div>
-                <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="text-[11px] font-black uppercase tracking-wider text-amber-900">
                     Wybierz drużynę
                   </label>
-                  <span className="text-[10px] font-black text-amber-700">{isDuel ? "1v1 (1 os. na kolor)" : "2–3 os. w drużynie"}</span>
+                  {isLobby && onChangeGameMode ? (
+                    <div className="inline-flex rounded-lg bg-amber-100 border border-amber-950 p-0.5 text-[10px] font-black">
+                      <button
+                        type="button"
+                        onClick={() => onChangeGameMode("teams")}
+                        className={`px-2 py-0.5 rounded-md ${!isDuel ? "bg-amber-400 text-amber-950" : "text-amber-900/75"}`}
+                      >
+                        Drużyny
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeGameMode("duel_1v1")}
+                        className={`px-2 py-0.5 rounded-md ${isDuel ? "bg-rose-500 text-white" : "text-amber-900/75"}`}
+                      >
+                        ⚔️ 1v1
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-[10px] font-black text-amber-700">{isDuel ? "1v1 (1 os. na kolor)" : "2–3 os. w drużynie"}</span>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   {visibleTeams.map((t) => {

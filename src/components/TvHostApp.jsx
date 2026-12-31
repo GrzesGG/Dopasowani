@@ -913,12 +913,13 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
     bounceTick,
     activeTurntableEvent,
     overridePawnPos,
+    activeChaosEvent,
   ]);
 
   // Po zakończeniu animacji wejścia pionka na ostatnie pole (Koronę/Metę) — przytrzymaj chwilę z fanfarami i przejdź do podium!
   useEffect(() => {
     if (room?.phase !== "MOVE" || !room?.pendingWinnerTeamId) return;
-    if (activeTurntableEvent || overridePawnPos) return;
+    if (activeTurntableEvent || overridePawnPos || activeChaosEvent) return;
 
     const teamsObj = room.teams || {};
     const anyMoving = Object.entries(teamsObj).some(([tid, t]) => {
@@ -957,6 +958,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
     displayPositions,
     activeTurntableEvent,
     overridePawnPos,
+    activeChaosEvent,
     roomCode,
   ]);
 
@@ -1342,6 +1344,33 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
   }
 
 
+  function changeGameModeFromTv(nextMode) {
+    if (!effectiveAdmin && !roomRef.current?.players) return;
+    if (nextMode !== "teams" && nextMode !== "duel_1v1") return;
+    const cur = roomRef.current;
+    const playersObj = cur?.players || {};
+    const nextTiles =
+      nextMode === "duel_1v1"
+        ? KLASYCZNA_1V1_TILES
+        : loadSavedTilesForMap(cur?.settings?.selectedMapId || "klasyczna");
+    const patch = {
+      "settings/gameMode": nextMode,
+      boardTiles: nextTiles,
+      seriesWins: {},
+    };
+    if (nextMode === "duel_1v1") {
+      const playingEntries = Object.entries(playersObj).filter(([, p]) => p && p.role !== "spectator");
+      if (playingEntries.length === 2 && playingEntries[0][1].team === playingEntries[1][1].team) {
+        const secondPid = playingEntries[1][0];
+        const targetTeam = playingEntries[0][1].team === "blue" ? "red" : "blue";
+        patch[`players/${secondPid}/team`] = targetTeam;
+      }
+      patch["settings/selectedMapId"] = "klasyczna";
+      patch["settings/selectedMap"] = "Klasyczna 1v1";
+    }
+    update(ref(db, `rooms/${roomCode}`), patch).catch(() => {});
+  }
+
   function switchMapFromTv(nextMapId) {
     if (!effectiveAdmin || isDuel) return;
     const def = getMapById(nextMapId);
@@ -1477,6 +1506,7 @@ export default function TvHostApp({ onManualJoin, onExitToLanding }) {
       isDuel={isDuel}
       seriesWins={room.seriesWins || {}}
       onResetSeries={() => update(ref(db, `rooms/${roomCode}`), { seriesWins: {} }).catch(() => {})}
+      onChangeGameMode={changeGameModeFromTv}
       selectedMapId={selectedMapId}
       currentMap={currentMap}
       maxTileIdx={maxTileIdx}

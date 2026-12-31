@@ -586,7 +586,7 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
 
 
   function changeGameModeAsHost(nextMode) {
-    if (!me?.isHost && !isRealAdmin) return;
+    if (me && !me.isHost && !isRealAdmin) return;
     if (nextMode !== "teams" && nextMode !== "duel_1v1") return;
     vibrate(16);
     const nextTiles =
@@ -1067,6 +1067,7 @@ export default function PhoneController({ roomCode, onChangeRoomCode, onBackToSt
           onJoin={joinGame}
           onJoinSpectator={joinAsSpectator}
           onTakeOverPlayer={takeOverPlayer}
+          onChangeGameMode={changeGameModeAsHost}
           onBackToStart={onBackToStart}
         />
         {showAuthModal && (

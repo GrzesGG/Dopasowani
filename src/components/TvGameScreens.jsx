@@ -84,6 +84,7 @@ export default function TvGameScreens({
   isDuel = false,
   seriesWins = {},
   onResetSeries,
+  onChangeGameMode,
   selectedMapId,
   currentMap,
   maxTileIdx,
@@ -552,12 +553,36 @@ export default function TvGameScreens({
               <div className="md:col-span-8 flex flex-col justify-between gap-3">
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <h3 className="text-xl md:text-2xl font-display font-bold flex items-center gap-2">
-                      <Users className="w-5 h-5 text-amber-700" />{" "}
-                      {isDuel
-                        ? `Pojedynek 1v1 (${playersList.length - spectatorsList.length}/2 graczy)`
-                        : `Drużyny (2–3 os. · ${playersList.length - spectatorsList.length} graczy)`}
-                    </h3>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <h3 className="text-xl md:text-2xl font-display font-bold flex items-center gap-2">
+                        <Users className="w-5 h-5 text-amber-700" />{" "}
+                        {isDuel
+                          ? `Pojedynek 1v1 (${playersList.length - spectatorsList.length}/2 graczy)`
+                          : `Drużyny (2–3 os. · ${playersList.length - spectatorsList.length} graczy)`}
+                      </h3>
+                      {onChangeGameMode && (
+                        <div className="inline-flex rounded-xl bg-amber-100 border-2 border-amber-950 p-0.5 text-xs font-black">
+                          <button
+                            type="button"
+                            onClick={() => onChangeGameMode("teams")}
+                            className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                              !isDuel ? "bg-amber-400 text-amber-950 shadow-sm" : "text-amber-900/75 hover:bg-white/70"
+                            }`}
+                          >
+                            👥 Drużyny
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onChangeGameMode("duel_1v1")}
+                            className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                              isDuel ? "bg-rose-500 text-white shadow-sm" : "text-amber-900/75 hover:bg-white/70"
+                            }`}
+                          >
+                            ⚔️ 1v1
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     {((seriesWins.blue || 0) > 0 || (seriesWins.red || 0) > 0) && (
                       <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-200 border-2 border-amber-950 text-xs font-black">
                         <span>🏆 Seria:</span>
