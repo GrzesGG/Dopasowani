@@ -222,7 +222,7 @@ export default function PhoneLobbyView({
           <span>
             {me.team === "blue"
               ? "⚖ Jesteś Sędzią — po rundzie zatwierdzasz sporne słowa."
-              : "⚖ Sędzia: gracz Niebieski (zatwierdza wynik po rundzie)."}
+              : "⚖ Sędzia: zawsze gracz Niebieski (wszyscy widzą na TV)."}
           </span>
           {((seriesWins.blue || 0) > 0 || (seriesWins.red || 0) > 0) && (
             <span className="px-2 py-0.5 rounded-lg bg-white border border-blue-900 font-black shrink-0">

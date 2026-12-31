@@ -93,18 +93,18 @@ export default function PhoneJoinView({
             )}
           </div>
           {isLobby && onChangeGameMode ? (
-            <div className="w-full bg-amber-100 border-[2.5px] border-amber-950 rounded-2xl p-1.5 shadow-[0_3px_0_#78350F] space-y-1">
-              <div className="text-[10px] font-black uppercase tracking-wider text-amber-900 text-center">
-                Wybierz tryb gry
+            <div className="w-full bg-amber-950 border-[3px] border-amber-300 rounded-2xl p-2 shadow-[0_4px_0_#451A03] space-y-1.5">
+              <div className="text-[11px] font-black uppercase tracking-wider text-amber-200 text-center">
+                TRYB GRY — KLIKNIJ, ABY ZMIENIĆ
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => onChangeGameMode("teams")}
-                  className={`py-2 px-2 rounded-xl border-2 text-xs font-black transition ${
+                  className={`py-3 px-2 rounded-xl font-display font-bold text-sm border-2 transition ${
                     !isDuel
-                      ? "bg-amber-400 text-amber-950 border-amber-950 shadow-[0_2px_0_#78350F]"
-                      : "bg-white/80 text-amber-900 border-amber-900/30"
+                      ? "bg-amber-400 text-amber-950 border-amber-950 shadow-[0_3px_0_#78350F]"
+                      : "bg-white/10 text-amber-100 border-amber-200/30"
                   }`}
                 >
                   👥 DRUŻYNY (4+)
@@ -112,10 +112,10 @@ export default function PhoneJoinView({
                 <button
                   type="button"
                   onClick={() => onChangeGameMode("duel_1v1")}
-                  className={`py-2 px-2 rounded-xl border-2 text-xs font-black transition ${
+                  className={`py-3 px-2 rounded-xl font-display font-bold text-sm border-2 transition ${
                     isDuel
-                      ? "bg-rose-500 text-white border-amber-950 shadow-[0_2px_0_#78350F]"
-                      : "bg-white/80 text-amber-900 border-amber-900/30"
+                      ? "bg-rose-500 text-white border-amber-200 shadow-[0_3px_0_#78350F]"
+                      : "bg-white/10 text-amber-100 border-amber-200/30"
                   }`}
                 >
                   ⚔️ 1v1 UNIKAT
@@ -127,6 +127,8 @@ export default function PhoneJoinView({
               isDuel ? "bg-rose-200 text-amber-950" : "bg-sky-100 text-sky-950"
             }`}>
               {isDuel ? "⚔️ Tryb: POJEDYNEK 1v1 (2 graczy · Unikat)" : "👥 Tryb: DRUŻYNY (2–3 os. w drużynie)"}
+            </div>
+          )" : "👥 Tryb: DRUŻYNY (2–3 os. w drużynie)"}
             </div>
           )}
           {FREE_PRO_PROMO && (
@@ -450,7 +452,7 @@ export default function PhoneJoinView({
               <p className="text-[11px] font-bold text-amber-900 bg-blue-50 border border-blue-300 rounded-xl px-2.5 py-1.5 text-center leading-snug">
                 {isDuel
                   ? "⚖ Gracz Niebieski jest Sędzią (zaznacza sporne słowa po rundzie)."
-                  : "⚖ Drużyna Niebieska pełni rolę Sędziego (gdy nie gra swojej rundy)."}
+                  : "⚖ Sędzią jest zawsze gracz Niebieski (każdy widzi na TV, co klika)."}
               </p>
             )}
 

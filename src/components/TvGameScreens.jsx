@@ -404,31 +404,44 @@ export default function TvGameScreens({
         {/* === EKRAN 2: LOBBY NA SCENIE (POLAROIDY + AWATARY + 2-3 OS. + WIDZOWIE + WŁASNE HASŁA) === */}
         {room.phase === "LOBBY" && (
           <div className="w-full max-w-6xl max-h-full flex flex-col gap-3">
-            <div className="shrink-0 flex flex-wrap items-center justify-center gap-4">
-              <GameLogo size="sm" />
+            <div className="shrink-0 w-full flex flex-col lg:flex-row items-center justify-between gap-3 bg-gradient-to-r from-amber-950 via-amber-900 to-amber-950 border-[3px] border-amber-300 rounded-3xl px-4 py-2.5 shadow-[0_6px_0_#451A03]">
+              <div className="flex items-center gap-3">
+                <GameLogo size="sm" />
+                <div className="hidden sm:block text-left text-amber-100">
+                  <div className="text-[11px] font-black uppercase tracking-widest text-amber-300">
+                    Wybierz tryb przed startem
+                  </div>
+                  <div className="text-xs font-bold opacity-90">
+                    ⚖ Sędzia: zawsze Niebiescy (wszyscy widzą na TV)
+                  </div>
+                </div>
+              </div>
+
               {onChangeGameMode && (
-                <div className="flex items-center gap-1.5 bg-amber-950/90 border-[3px] border-amber-300 rounded-2xl p-1.5 shadow-[0_5px_0_#451A03]">
+                <div className="flex items-center gap-2 bg-black/35 border-2 border-amber-200/70 rounded-2xl p-1.5">
                   <button
                     type="button"
                     onClick={() => onChangeGameMode("teams")}
-                    className={`px-4 py-2 rounded-xl font-display font-bold text-sm md:text-base transition cursor-pointer ${
+                    className={`px-5 py-2.5 rounded-xl font-display font-bold text-base md:text-xl transition cursor-pointer flex items-center gap-2 ${
                       !isDuel
-                        ? "bg-amber-400 text-amber-950 shadow-[0_3px_0_#78350F]"
-                        : "text-amber-100 hover:bg-white/10"
+                        ? "bg-amber-400 text-amber-950 border-2 border-amber-950 shadow-[0_4px_0_#78350F] scale-[1.02]"
+                        : "text-amber-100 hover:bg-white/10 border-2 border-transparent"
                     }`}
                   >
-                    👥 DRUŻYNY (4+ os.)
+                    <span>👥</span>
+                    <span>DRUŻYNY (4+)</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onChangeGameMode("duel_1v1")}
-                    className={`px-4 py-2 rounded-xl font-display font-bold text-sm md:text-base transition cursor-pointer ${
+                    className={`px-5 py-2.5 rounded-xl font-display font-bold text-base md:text-xl transition cursor-pointer flex items-center gap-2 ${
                       isDuel
-                        ? "bg-rose-500 text-white shadow-[0_3px_0_#78350F]"
-                        : "text-amber-100 hover:bg-white/10"
+                        ? "bg-rose-500 text-white border-2 border-amber-200 shadow-[0_4px_0_#78350F] scale-[1.02]"
+                        : "text-amber-100 hover:bg-white/10 border-2 border-transparent"
                     }`}
                   >
-                    ⚔️ POJEDYNEK 1v1 (2 os.)
+                    <span>⚔️</span>
+                    <span>POJEDYNEK 1v1</span>
                   </button>
                 </div>
               )}
@@ -586,28 +599,6 @@ export default function TvGameScreens({
                           ? `Pojedynek 1v1 (${playersList.length - spectatorsList.length}/2 graczy)`
                           : `Drużyny (2–3 os. · ${playersList.length - spectatorsList.length} graczy)`}
                       </h3>
-                      {onChangeGameMode && (
-                        <div className="inline-flex rounded-xl bg-amber-100 border-2 border-amber-950 p-0.5 text-xs font-black">
-                          <button
-                            type="button"
-                            onClick={() => onChangeGameMode("teams")}
-                            className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                              !isDuel ? "bg-amber-400 text-amber-950 shadow-sm" : "text-amber-900/75 hover:bg-white/70"
-                            }`}
-                          >
-                            👥 Drużyny
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onChangeGameMode("duel_1v1")}
-                            className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                              isDuel ? "bg-rose-500 text-white shadow-sm" : "text-amber-900/75 hover:bg-white/70"
-                            }`}
-                          >
-                            ⚔️ 1v1
-                          </button>
-                        </div>
-                      )}
                     </div>
                     {((seriesWins.blue || 0) > 0 || (seriesWins.red || 0) > 0) && (
                       <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-200 border-2 border-amber-950 text-xs font-black">
@@ -642,7 +633,7 @@ export default function TvGameScreens({
                       <>
                         <span><b>1.</b> Drużyna wpisuje skojarzenia bez podglądania</span>
                         <span><b>2.</b> Wspólne słowo = <b>+1 pkt</b></span>
-                        <span><b>3.</b> ⚖ Sędzia: <b>Niebiescy</b> (gdy nie grają)</span>
+                        <span><b>3.</b> ⚖ Sędzia: <b>zawsze Niebiescy</b></span>
                       </>
                     )}
                   </div>

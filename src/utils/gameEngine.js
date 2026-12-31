@@ -43,25 +43,8 @@ export function pickSingleJudgePlayerId(playersObj = {}, activeTeamId = null, is
   const bluePlayers = entries.filter(([, p]) => p.role !== "spectator" && p.team === "blue");
   const hostEntry = entries.find(([, p]) => p.isHost);
 
-  if (isDuel) {
-    if (bluePlayers.length > 0) return bluePlayers[0][0];
-    return hostEntry ? hostEntry[0] : entries[0][0];
-  }
-
-  // Tryb drużynowy: priorytet dla pierwszego gracza z Niebieskich (gdy nie grają swojej rundy)
-  if (activeTeamId !== "blue" && bluePlayers.length > 0) {
-    return bluePlayers[0][0];
-  }
-
-  // Jeśli akurat grają Niebiescy (lub nie ma Niebieskich), jeden stały gracz spoza aktywnej drużyny
-  const outsidePlaying = entries.filter(
-    ([, p]) => p.role !== "spectator" && p.team !== activeTeamId
-  );
-  if (outsidePlaying.length > 0) return outsidePlaying[0][0];
-
-  const outsideAny = entries.filter(([, p]) => p.team !== activeTeamId);
-  if (outsideAny.length > 0) return outsideAny[0][0];
-
+  // Zawsze gracz z drużyny Niebieskiej (każdy na TV widzi, co klika)
+  if (bluePlayers.length > 0) return bluePlayers[0][0];
   return hostEntry ? hostEntry[0] : entries[0][0];
 }
 
