@@ -13,7 +13,7 @@ import {
   Maximize2,
 } from "lucide-react";
 import { auth } from "../firebase";
-import { isMobileDevice, isUserAdmin, toPlainUser } from "../utils/storage";
+import { isMobileDevice, isUserAdmin, toPlainUser, FREE_PRO_PROMO } from "../utils/storage";
 import { unlockAudio, playSfx } from "../utils/sound";
 import { GameLogo, StageBackdrop, MobileStageBackdrop } from "./CommonUI";
 import AdminLoginModal from "./AdminLoginModal";
